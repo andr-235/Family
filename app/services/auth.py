@@ -10,6 +10,10 @@ from app.repositories.accounts import AccountsRepository
 from app.repositories.sessions import SessionsRepository
 
 
+def _hash_session_token(token: str) -> str:
+    return sha256(token.encode()).hexdigest()
+
+
 class AuthService:
     def __init__(
         self,
@@ -42,14 +46,14 @@ class AuthService:
             created_at = datetime.now(UTC)
             expires_at = created_at + self.session_ttl
             await self._sessions.create(
-                account.id, sha256(token.encode()).hexdigest(), created_at, expires_at
+                account.id, _hash_session_token(token), created_at, expires_at
             )
 
         logger.info("Session created | account_id={}", account.id)
         return token, expires_at
 
     async def logout(self, token: str) -> bool:
-        token_hash = sha256(token.encode()).hexdigest()
+        token_hash = _hash_session_token(token)
         async with self.begin():
             account_id = await self._sessions.delete_active(
                 token_hash, datetime.now(UTC)
