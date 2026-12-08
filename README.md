@@ -19,6 +19,9 @@ docker compose down
 Команда `uv run --locked alembic upgrade head --sql` покажет SQL без подключения.
 Проверить текущую ревизию базы: `uv run --locked alembic current`.
 
+Перед запуском API заполни в `.env` обязательные `AUTH_SESSION_TTL_HOURS`,
+`LOG_LEVEL` и `INVITATION_PUBLIC_ORIGIN`. У них нет значений по умолчанию.
+
 ## Вход
 
 После `task db:up` и `task db:migrate` запусти API через `task api:run`.
@@ -34,8 +37,15 @@ uv run --locked python -m app.cli create-owner
 `POST /api/v1/auth/login` возвращает токен, `GET /api/v1/me` с
 `Authorization: Bearer <token>` возвращает свой аккаунт. Чтобы поменять срок
 новых сессий, задай `AUTH_SESSION_TTL_HOURS` в `.env`
-(целое число часов, не меньше 1) и перезапусти API. Если переменная не
-задана, используется 24 часа. Новый срок применяется к новым сессиям.
+(целое число часов, не меньше 1, например `24`) и перезапусти API.
+Новый срок применяется к новым сессиям.
+
+## Приглашения
+
+Ссылку выдаёт только владелец, токен действует 24 часа. Адрес интерфейса
+задаётся через `INVITATION_PUBLIC_ORIGIN` в `.env`: схема, домен и порт, без
+пути (например, `http://localhost:5173` для разработки). Пока интерфейса нет, возьми токен после `#token=` и передай
+его в JSON запроса `POST /api/v1/invitations/accept`.
 
 ## CORS
 

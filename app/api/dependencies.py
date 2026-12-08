@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.utils.passwords import verify_password
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
+from app.repositories.invitations import InvitationsRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.auth import AuthService
+from app.services.invitations import InvitationsService
 
 BearerCredentials = Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]
 
@@ -20,9 +22,12 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
+DbSessionDep = Annotated[AsyncSession, Depends(get_db_session)]
+
+
 async def get_auth_service(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_db_session)],
+    session: DbSessionDep,
 ) -> AuthService:
     return AuthService(
         accounts=AccountsRepository(session),
@@ -54,3 +59,21 @@ async def get_current_account(
 
 
 CurrentAccountDep = Annotated[Account, Depends(get_current_account)]
+
+
+async def require_owner(account: CurrentAccountDep) -> Account:
+    if account.role != "owner":
+        raise HTTPException(403, "Нужны права владельца.")
+    return account
+
+
+OwnerAccountDep = Annotated[Account, Depends(require_owner)]
+
+
+async def get_invitations_service(session: DbSessionDep) -> InvitationsService:
+    return InvitationsService(
+        AccountsRepository(session), InvitationsRepository(session), session.begin
+    )
+
+
+InvitationsServiceDep = Annotated[InvitationsService, Depends(get_invitations_service)]
