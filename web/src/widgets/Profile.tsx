@@ -2,9 +2,11 @@ import type { Account } from '../api/auth'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 
-type Props = { account: Account; busy: boolean; onLogout: () => void; onDeleted: () => void }
+import { ProfileInvitation } from './ProfileInvitation'
 
-export function Profile({ account, busy, onLogout, onDeleted }: Props) {
+type Props = { account: Account; token: string; busy: boolean; onLogout: () => void; onDeleted: () => void }
+
+export function Profile({ account, token, busy, onLogout, onDeleted }: Props) {
   return (
     <main>
       <PageHeader title="Профиль" />
@@ -12,8 +14,9 @@ export function Profile({ account, busy, onLogout, onDeleted }: Props) {
         <h2>{account.login}</h2>
         <p>{account.role === 'owner' ? 'Владелец' : 'Участник семьи'}</p>
         <div className="family-profile-actions">
+          {account.role === 'owner' && <ProfileInvitation token={token} disabled={busy} />}
           <Button variant="plain" className="family-profile-link" disabled={busy} onClick={onDeleted}>Удалённые записи</Button>
-          <Button disabled={busy} onClick={onLogout}>{busy ? 'Выходим…' : 'Выйти'}</Button>
+          <Button variant="plain" className="family-profile-link" disabled={busy} onClick={onLogout}>{busy ? 'Выходим…' : 'Выйти'}</Button>
         </div>
       </section>
     </main>
