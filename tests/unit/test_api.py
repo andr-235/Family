@@ -1,4 +1,3 @@
-import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
@@ -8,47 +7,7 @@ from uuid import uuid4
 from app.api.dependencies import get_auth_service, get_invitations_service
 from app.services.errors import InvalidInvitationError, InvitationConflictError
 from main import app
-
-
-async def request(method, path, *, payload=None, bearer=None):
-    body = json.dumps(payload).encode() if payload is not None else b""
-    headers = [(b"content-type", b"application/json")] if body else []
-    if bearer is not None:
-        headers.append((b"authorization", b"Bearer " + bearer.encode()))
-
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    messages = []
-
-    async def send(message):
-        messages.append(message)
-
-    await app(
-        {
-            "type": "http",
-            "asgi": {"version": "3.0", "spec_version": "2.4"},
-            "http_version": "1.1",
-            "method": method,
-            "scheme": "http",
-            "path": path,
-            "raw_path": path.encode(),
-            "root_path": "",
-            "query_string": b"",
-            "headers": headers,
-            "server": ("localhost", 8000),
-            "client": ("127.0.0.1", 1),
-        },
-        receive,
-        send,
-    )
-    start = messages[0]
-    content = b"".join(m.get("body", b"") for m in messages[1:])
-    return (
-        start["status"],
-        dict(start["headers"]),
-        json.loads(content) if content else None,
-    )
+from tests.http_helpers import request
 
 
 class ApiTest(IsolatedAsyncioTestCase):
@@ -75,7 +34,7 @@ class ApiTest(IsolatedAsyncioTestCase):
             datetime.now(UTC) + timedelta(hours=1),
         )
         status, headers, data = await request(
-            "POST", path, payload={"login": "owner", "password": "test-secret"}
+            app, "POST", path, payload={"login": "owner", "password": "test-secret"}
         )
         self.assertEqual(status, 200)
         self.assertEqual(headers[b"cache-control"], b"no-store")
@@ -85,14 +44,16 @@ class ApiTest(IsolatedAsyncioTestCase):
 
         self.auth.login.return_value = None
         responses = [
-            await request("POST", path, payload={"login": login, "password": "wrong"})
+            await request(
+                app, "POST", path, payload={"login": login, "password": "wrong"}
+            )
             for login in ("owner", "missing")
         ]
         self.assertEqual(responses[0], responses[1])
         self.assertEqual(responses[0][0], 401)
 
         status, _, data = await request(
-            "POST", path, payload={"password": "test-secret"}
+            app, "POST", path, payload={"password": "test-secret"}
         )
         self.assertEqual(status, 422)
         self.assertNotIn("test-secret", str(data))
@@ -100,30 +61,34 @@ class ApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(set(data["detail"][0]), {"loc", "msg", "type"})
 
     async def test_me_and_logout(self) -> None:
-        self.assertEqual((await request("GET", "/api/v1/me"))[0], 401)
+        self.assertEqual((await request(app, "GET", "/api/v1/me"))[0], 401)
         self.auth.current_account.return_value = self.account
-        status, headers, data = await request("GET", "/api/v1/me", bearer="session")
+        status, headers, data = await request(
+            app, "GET", "/api/v1/me", bearer="session"
+        )
         self.assertEqual(status, 200)
         self.assertEqual(headers[b"cache-control"], b"private, no-store")
         assert isinstance(data, dict)
         self.assertEqual(set(data), {"id", "login", "role", "created_at"})
         self.auth.logout.return_value = True
-        status, _, data = await request("POST", "/api/v1/auth/logout", bearer="session")
+        status, _, data = await request(
+            app, "POST", "/api/v1/auth/logout", bearer="session"
+        )
         self.assertEqual(status, 204)
         self.assertIsNone(data)
         self.auth.logout.assert_awaited_once_with("session")
 
         self.auth.current_account.return_value = None
-        status, headers, _ = await request("GET", "/api/v1/me", bearer="session")
+        status, headers, _ = await request(app, "GET", "/api/v1/me", bearer="session")
         self.assertEqual(status, 401)
         self.assertEqual(headers[b"www-authenticate"], b"Bearer")
 
     async def test_issue_requires_owner_and_does_not_cache_token(self) -> None:
         path = "/api/v1/invitations"
-        self.assertEqual((await request("POST", path))[0], 401)
+        self.assertEqual((await request(app, "POST", path))[0], 401)
         self.auth.current_account.return_value = self.account
         self.account.role = "member"
-        self.assertEqual((await request("POST", path, bearer="session"))[0], 403)
+        self.assertEqual((await request(app, "POST", path, bearer="session"))[0], 403)
         self.invitations.issue.assert_not_awaited()
 
         self.account.role = "owner"
@@ -131,7 +96,7 @@ class ApiTest(IsolatedAsyncioTestCase):
             "invite-token",
             datetime.now(UTC) + timedelta(hours=24),
         )
-        status, headers, data = await request("POST", path, bearer="session")
+        status, headers, data = await request(app, "POST", path, bearer="session")
         self.assertEqual(status, 201)
         self.assertEqual(headers[b"cache-control"], b"no-store")
         assert isinstance(data, dict)
@@ -139,7 +104,7 @@ class ApiTest(IsolatedAsyncioTestCase):
             data["invite_url"], "https://family.example/invite#token=invite-token"
         )
         self.invitations.issue.side_effect = InvitationConflictError
-        self.assertEqual((await request("POST", path, bearer="session"))[0], 409)
+        self.assertEqual((await request(app, "POST", path, bearer="session"))[0], 409)
 
     async def test_accept_returns_account_without_session(self) -> None:
         path = "/api/v1/invitations/accept"
@@ -150,7 +115,7 @@ class ApiTest(IsolatedAsyncioTestCase):
         }
         self.account.role = "member"
         self.invitations.accept.return_value = self.account
-        status, _, data = await request("POST", path, payload=payload)
+        status, _, data = await request(app, "POST", path, payload=payload)
         self.assertEqual(status, 201)
         assert isinstance(data, dict)
         self.assertEqual(set(data), {"id", "login", "role", "created_at"})
@@ -163,5 +128,5 @@ class ApiTest(IsolatedAsyncioTestCase):
             with self.subTest(error=error.__name__):
                 self.invitations.accept.side_effect = error
                 self.assertEqual(
-                    (await request("POST", path, payload=payload))[0], expected
+                    (await request(app, "POST", path, payload=payload))[0], expected
                 )
