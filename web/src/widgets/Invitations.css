@@ -1,0 +1,26 @@
+.invitation-form p {
+  margin: 0;
+  color: #cec3d7;
+  line-height: 1.5;
+}
+.invitation-form > .invitation-back {
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #c9b8d7;
+  font: inherit;
+}
+.invitation-form > .invitation-back:hover:not(:disabled) { color: var(--ink); }
+.profile-invitation { display: grid; gap: 8px; min-width: 0; }
+.profile-invitation p { margin: 0; font-size: 0.875rem; line-height: 1.5; }
+.invitation-copy-status:empty { display: none; }
+:is(.invitation-form, .profile-invitation) .invitation-error { color: #ffb6c1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .invitation-form { animation: invitation-enter 280ms cubic-bezier(0.25, 0.65, 0.3, 1); }
+}
+@keyframes invitation-enter {
+  from { opacity: 0.6; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}

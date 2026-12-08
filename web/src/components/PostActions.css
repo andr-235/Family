@@ -8,7 +8,6 @@
   color: #c7b9d1;
   cursor: pointer;
   list-style: none;
-  transition: color 160ms ease, background-color 160ms ease;
 }
 .post-actions summary::-webkit-details-marker { display: none; }
 .post-actions summary:is(:hover, :focus-visible), .post-actions details[open] summary {
@@ -36,7 +35,6 @@
   color: var(--ink);
   background: transparent;
   font: inherit;
-  transition: background-color 160ms ease, color 160ms ease;
 }
 .post-actions-menu button {
   display: flex;
@@ -149,7 +147,4 @@
 @keyframes post-actions-enter {
   from { opacity: 0; transform: translateY(-7px) scale(0.98); }
   to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .post-actions :is(summary, button) { transition: none; }
 }

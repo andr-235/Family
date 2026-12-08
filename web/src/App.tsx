@@ -1,12 +1,43 @@
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { useAuthStore } from './stores/auth'
 import { FamilyScreens } from './widgets/FamilyScreens'
+import { InviteForm } from './widgets/InviteForm'
 import { LoginForm } from './widgets/LoginForm'
+
+function readInvitation() {
+  if (!/^\/invite\/?$/.test(window.location.pathname)) return null
+  return { token: new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '' }
+}
 
 export default function App() {
   const signedIn = useAuthStore((state) => state.signedIn)
   const busy = useAuthStore((state) => state.busy)
   const login = useAuthStore((state) => state.login)
   const logout = useAuthStore((state) => state.logout)
+  const [invite, setInvite] = useState(readInvitation)
+
+  useEffect(() => {
+    const updateInvitation = () => setInvite(readInvitation())
+    window.addEventListener('hashchange', updateInvitation)
+    return () => window.removeEventListener('hashchange', updateInvitation)
+  }, [])
+
+  useEffect(() => {
+    if (invite) window.history.replaceState(null, '', '/invite')
+  }, [invite])
+
+  function leaveInvitation() {
+    window.history.replaceState(null, '', '/')
+    setInvite(null)
+  }
+
+  if (invite) {
+    return <InviteForm key={invite.token} token={invite.token} onLogin={leaveInvitation} onAccepted={() => {
+      leaveInvitation()
+      toast.success('Аккаунт создан. Теперь войди.')
+    }} />
+  }
 
   if (!signedIn) return <LoginForm onSubmit={login} busy={busy} />
 

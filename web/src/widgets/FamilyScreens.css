@@ -62,4 +62,4 @@
   color: var(--ink);
   text-align: left;
 }
-.family-profile-link:hover { background: #30263c; }
+.family-profile-link:hover:not(:disabled) { background: #30263c; }
