@@ -4,6 +4,8 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from loguru import logger
+
 from app.api.dependencies import get_auth_service, get_invitations_service
 from app.services.errors import InvalidInvitationError, InvitationConflictError
 from main import app
@@ -26,6 +28,37 @@ class ApiTest(IsolatedAsyncioTestCase):
         app.state.invitation_public_origin = "https://family.example"
         self.addCleanup(app.dependency_overrides.clear)
         self.addCleanup(delattr, app.state, "invitation_public_origin")
+
+    async def test_health_is_public_and_has_no_internal_details(self) -> None:
+        # The app has no startup database session in this test.
+        status, _, data = await request(app, "GET", "/health")
+        self.assertEqual((status, data), (200, {"status": "ok"}))
+
+    async def test_request_logs_exclude_credentials_and_tokens(self) -> None:
+        entries: list[str] = []
+        sink = logger.add(entries.append, format="{message}")
+        self.addCleanup(logger.remove, sink)
+        self.auth.login.return_value = None
+        self.auth.current_account.return_value = self.account
+        self.invitations.issue.return_value = (
+            "invite-sample-secret",
+            datetime.now(UTC) + timedelta(hours=24),
+        )
+
+        await request(
+            app,
+            "POST",
+            "/api/v1/auth/login?key=query-sample-secret",
+            payload={"login": "owner", "password": "password-sample-secret"},
+        )
+        await request(
+            app, "POST", "/api/v1/invitations", bearer="session-sample-secret"
+        )
+        logs = "".join(entries)
+        self.assertIn("POST /api/v1/auth/login -> 401", logs)
+        self.assertIn("POST /api/v1/invitations -> 201", logs)
+        for secret in ("query", "password", "session", "invite"):
+            self.assertNotIn(f"{secret}-sample-secret", logs)
 
     async def test_login_contract_and_safe_errors(self) -> None:
         path = "/api/v1/auth/login"
