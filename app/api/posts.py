@@ -1,0 +1,145 @@
+from collections.abc import Iterator
+from datetime import UTC
+from typing import Annotated, BinaryIO
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+
+from app.api.dependencies import CurrentAccountDep, PostsServiceDep
+from app.api.post_form import multipart_schema, post_form
+from app.infrastructure.photo_storage import MAX_PHOTO_BYTES
+from app.models.post import Post
+from app.schemas.posts import FeedResponse, PhotoResponse, PostResponse
+from app.services.posts import MAX_PHOTOS
+
+router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
+_upload_body_limit = MAX_PHOTOS * MAX_PHOTO_BYTES + 3 * 1024 * 1024
+_private = {"Cache-Control": "private, no-store"}
+
+
+@router.get("")
+async def list_posts(
+    _account: CurrentAccountDep,
+    service: PostsServiceDep,
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> FeedResponse:
+    posts = await service.list(limit, offset)
+    response.headers.update(_private)
+    return FeedResponse(
+        items=[_post_response(post) for post in posts], limit=limit, offset=offset
+    )
+
+
+@router.post(
+    "",
+    status_code=201,
+    max_body_size=_upload_body_limit,
+    openapi_extra=multipart_schema(),
+)
+async def publish_post(
+    account: CurrentAccountDep,
+    service: PostsServiceDep,
+    request: Request,
+    response: Response,
+) -> PostResponse:
+    async with post_form(request) as (text, _order, files):
+        post = await service.create(account.id, text, files)
+    response.headers.update(_private)
+    return _post_response(post)
+
+
+@router.get("/{post_id}")
+async def get_post(
+    post_id: UUID,
+    _account: CurrentAccountDep,
+    service: PostsServiceDep,
+    response: Response,
+) -> PostResponse:
+    post = await service.get(post_id)
+    response.headers.update(_private)
+    return _post_response(post)
+
+
+@router.patch(
+    "/{post_id}",
+    max_body_size=_upload_body_limit,
+    openapi_extra=multipart_schema(editing=True),
+)
+async def edit_post(
+    post_id: UUID,
+    account: CurrentAccountDep,
+    service: PostsServiceDep,
+    request: Request,
+    response: Response,
+) -> PostResponse:
+    async with post_form(request, editing=True) as (text, order, files):
+        post = await service.edit(post_id, account.id, text, order, files)
+    response.headers.update(_private)
+    return _post_response(post)
+
+
+@router.delete("/{post_id}", status_code=204)
+async def delete_post(
+    post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    await service.delete(post_id, account.id)
+    return Response(status_code=204, headers=_private)
+
+
+@router.get(
+    "/{post_id}/photos/{photo_id}",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                mime: {"schema": {"type": "string", "format": "binary"}}
+                for mime in ("image/jpeg", "image/png", "image/webp")
+            }
+        }
+    },
+)
+async def get_photo(
+    post_id: UUID, photo_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> StreamingResponse:
+    path, content_type = await service.photo(post_id, photo_id)
+    try:
+        file = await run_in_threadpool(path.open, "rb")
+    except FileNotFoundError:
+        raise HTTPException(404, "Фото не найдено.", headers=_private) from None
+    return StreamingResponse(
+        _chunks(file),
+        media_type=content_type,
+        headers={**_private, "X-Content-Type-Options": "nosniff"},
+        background=BackgroundTask(file.close),
+    )
+
+
+def _chunks(file: BinaryIO) -> Iterator[bytes]:
+    with file:
+        while chunk := file.read(64 * 1024):
+            yield chunk
+
+
+def _post_response(post: Post) -> PostResponse:
+    return PostResponse(
+        id=post.id,
+        author_id=post.author_id,
+        text=post.text,
+        created_at=post.created_at.astimezone(UTC),
+        updated_at=post.updated_at.astimezone(UTC)
+        if post.updated_at is not None
+        else None,
+        photos=[
+            PhotoResponse(
+                id=photo.id,
+                position=photo.position,
+                url=f"/api/v1/posts/{post.id}/photos/{photo.id}",
+            )
+            for photo in post.photos
+        ],
+    )

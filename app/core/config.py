@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, StringConstraints
@@ -80,3 +81,9 @@ class InvitationSettings(_FileOnlySettings):
 
     def __init__(self) -> None:
         super().__init__()
+
+
+class MediaSettings(_DotEnvSettings):
+    model_config = SettingsConfigDict(env_prefix="MEDIA_")
+
+    root: Path = Path("var/photos")

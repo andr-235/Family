@@ -6,12 +6,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.utils.passwords import verify_password
+from app.infrastructure.photo_storage import PhotoStorage
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
 from app.repositories.invitations import InvitationsRepository
+from app.repositories.posts import PostsRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.auth import AuthService
 from app.services.invitations import InvitationsService
+from app.services.posts import PostsService
 
 BearerCredentials = Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]
 
@@ -77,3 +80,11 @@ async def get_invitations_service(session: DbSessionDep) -> InvitationsService:
 
 
 InvitationsServiceDep = Annotated[InvitationsService, Depends(get_invitations_service)]
+
+
+async def get_posts_service(request: Request, session: DbSessionDep) -> PostsService:
+    storage: PhotoStorage = request.app.state.photo_storage
+    return PostsService(PostsRepository(session), storage, session.begin)
+
+
+PostsServiceDep = Annotated[PostsService, Depends(get_posts_service)]

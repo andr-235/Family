@@ -1,0 +1,167 @@
+import asyncio
+from collections.abc import Callable, Iterable
+from contextlib import AbstractAsyncContextManager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import BinaryIO
+from uuid import UUID, uuid4
+
+from sqlalchemy.exc import DBAPIError
+
+from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
+from app.models.post import Post
+from app.models.post_photo import PostPhoto
+from app.repositories.posts import PostsRepository
+from app.services.errors import InvalidPostError, PostForbiddenError, PostNotFoundError
+
+MAX_PHOTOS = 10
+
+
+class PostsService:
+    def __init__(
+        self,
+        posts: PostsRepository,
+        storage: PhotoStorage,
+        begin: Callable[[], AbstractAsyncContextManager[object]],
+    ) -> None:
+        self.posts = posts
+        self.storage = storage
+        self.begin = begin
+
+    async def list(self, limit: int, offset: int) -> list[Post]:
+        return await self.posts.list_visible(limit, offset)
+
+    async def get(self, post_id: UUID) -> Post:
+        post = await self.posts.get_visible(post_id)
+        if post is None:
+            raise PostNotFoundError
+        return post
+
+    async def create(
+        self, author_id: UUID, text: str | None, uploads: list[BinaryIO]
+    ) -> Post:
+        text = _post_text(text)
+        _validate_content(text, len(uploads))
+        post = Post(
+            id=uuid4(), author_id=author_id, text=text, created_at=datetime.now(UTC)
+        )
+        stored = await asyncio.to_thread(self.storage.save, uploads)
+        try:
+            async with self.begin():
+                post.photos = [
+                    _new_photo(photo, position)
+                    for position, photo in enumerate(stored, start=1)
+                ]
+                self.posts.add(post)
+        except Exception as exc:
+            await self._discard_failed_uploads(stored, exc)
+            raise
+        return post
+
+    async def edit(
+        self,
+        post_id: UUID,
+        author_id: UUID,
+        text: str | None,
+        order: list[UUID | int] | None,
+        uploads: list[BinaryIO],
+    ) -> Post:
+        stored: list[StoredPhoto] = []
+        removed: list[UUID] = []
+        try:
+            async with self.begin():
+                post = await self._lock_owned(post_id, author_id)
+                next_text = post.text if text is None else _post_text(text)
+                if order is None:
+                    if uploads:
+                        raise InvalidPostError("Укажи порядок новых фотографий.")
+                    _validate_content(next_text, len(post.photos))
+                else:
+                    _validate_content(next_text, len(order))
+                    old = {photo.id: photo for photo in post.photos}
+                    _validate_order(order, old.keys(), len(uploads))
+                    stored = await asyncio.to_thread(self.storage.save, uploads)
+                    photos = []
+                    for position, item in enumerate(order, start=1):
+                        photo = (
+                            old.pop(item)
+                            if isinstance(item, UUID)
+                            else _new_photo(stored[item], position)
+                        )
+                        photo.position = position
+                        photos.append(photo)
+                    post.photos = photos
+                    removed = [photo.storage_key for photo in old.values()]
+                post.text = next_text
+                post.updated_at = datetime.now(UTC)
+        except Exception as exc:
+            await self._discard_failed_uploads(stored, exc)
+            raise
+        await asyncio.to_thread(self.storage.remove, removed)
+        return post
+
+    async def delete(self, post_id: UUID, author_id: UUID) -> None:
+        async with self.begin():
+            post = await self._lock_owned(post_id, author_id)
+            post.deleted_at = datetime.now(UTC)
+
+    async def photo(self, post_id: UUID, photo_id: UUID) -> tuple[Path, str]:
+        photo = await self.posts.get_visible_photo(post_id, photo_id)
+        if photo is None:
+            raise PostNotFoundError
+        return self.storage.path(photo.storage_key), photo.content_type
+
+    async def _lock_owned(self, post_id: UUID, author_id: UUID) -> Post:
+        post = await self.posts.get_visible(post_id, lock=True)
+        if post is None:
+            raise PostNotFoundError
+        if post.author_id != author_id:
+            raise PostForbiddenError
+        return post
+
+    async def _discard_failed_uploads(
+        self, photos: list[StoredPhoto], error: Exception
+    ) -> None:
+        # A dropped connection during COMMIT may mean the commit succeeded.
+        if not (isinstance(error, DBAPIError) and error.connection_invalidated):
+            await asyncio.to_thread(
+                self.storage.remove, [photo.key for photo in photos]
+            )
+
+
+def _new_photo(photo: StoredPhoto, position: int) -> PostPhoto:
+    return PostPhoto(
+        id=uuid4(),
+        storage_key=photo.key,
+        position=position,
+        content_type=photo.content_type,
+        size_bytes=photo.size_bytes,
+    )
+
+
+def _post_text(text: str | None) -> str | None:
+    if text is None or not text.strip():
+        return None
+    if "\x00" in text:
+        raise InvalidPostError("Текст не может содержать нулевой символ.")
+    return text
+
+
+def _validate_content(text: str | None, photo_count: int) -> None:
+    if photo_count > MAX_PHOTOS:
+        raise InvalidPostError("Не больше 10 фотографий в посте.")
+    if not text and not photo_count:
+        raise InvalidPostError("Добавь текст или фотографию.")
+
+
+def _validate_order(
+    order: list[UUID | int], existing: Iterable[UUID], upload_count: int
+) -> None:
+    photo_ids = {item for item in order if isinstance(item, UUID)}
+    upload_ids = {item for item in order if isinstance(item, int)}
+    if (
+        len(set(order)) != len(order)
+        or not photo_ids.issubset(existing)
+        or upload_ids != set(range(upload_count))
+    ):
+        raise InvalidPostError("Некорректный порядок фотографий.")
