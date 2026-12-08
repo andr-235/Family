@@ -5,8 +5,14 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.165.2",
+    "loguru>=0.8.0",
+    "psycopg[binary]>=3.3.9",
+    "pwdlib[argon2]>=0.4.2",
     "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn>=0.56.0",
 ]
 
@@ -29,3 +35,8 @@ extend-select = ["E501", "I"]
 [tool.ruff.format]
 indent-style = "space"
 quote-style = "double"
+
+
+[tool.alembic]
+script_location = "%(here)s/migrations"
+prepend_sys_path = ["%(here)s"]
