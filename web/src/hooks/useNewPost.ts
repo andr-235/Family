@@ -2,23 +2,28 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { toast } from 'sonner'
 import { HttpError } from '../api/client'
-import { createPost } from '../api/posts'
+import { createPost, updatePost } from '../api/posts'
+import type { Post } from '../api/posts'
 
 export const photoLimit = 10
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
 type Preview = { file: File; url: string }
+type DraftPhoto = Preview | { id: string }
 
-export function useNewPost(token: string, onPublished: () => void) {
-  const [photos, setPhotos] = useState<Preview[]>([])
-  const [text, setText] = useState('')
+export function useNewPost(token: string, onPublished: () => void, post?: Post) {
+  const [photos, setPhotos] = useState<DraftPhoto[]>(() => post?.photos.map(({ id }) => ({ id })) ?? [])
+  const [text, setText] = useState(post?.text ?? '')
   const [busy, setBusy] = useState(false)
-  const previews = useRef<Preview[]>([])
+  const previews = useRef(new Set<string>())
   const request = useRef<AbortController | null>(null)
 
-  useEffect(() => () => {
-    request.current?.abort()
-    for (const { url } of previews.current) URL.revokeObjectURL(url)
-    previews.current = []
+  useEffect(() => {
+    const urls = previews.current
+    return () => {
+      request.current?.abort()
+      for (const url of urls) URL.revokeObjectURL(url)
+      urls.clear()
+    }
   }, [])
 
   function addPhotos(event: ChangeEvent<HTMLInputElement>) {
@@ -26,7 +31,7 @@ export function useNewPost(token: string, onPublished: () => void) {
     event.currentTarget.value = ''
     if (!files.length || request.current) return
 
-    if (previews.current.length + files.length > photoLimit) {
+    if (photos.length + files.length > photoLimit) {
       toast.error('К записи можно добавить до 10 фото.')
       return
     }
@@ -38,22 +43,46 @@ export function useNewPost(token: string, onPublished: () => void) {
       toast.error('Можно загрузить только JPEG, PNG или WebP.')
       return
     }
-    previews.current = [...previews.current, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))]
-    setPhotos(previews.current)
+    const added = files.map((file) => {
+      const url = URL.createObjectURL(file)
+      previews.current.add(url)
+      return { file, url }
+    })
+    setPhotos([...photos, ...added])
   }
 
-  function removePhoto(url: string) {
+  function removePhoto(index: number) {
     if (request.current) return
-    URL.revokeObjectURL(url)
-    previews.current = previews.current.filter((photo) => photo.url !== url)
-    setPhotos(previews.current)
+    const photo = photos[index]
+    if (!photo) return
+    if ('url' in photo) {
+      URL.revokeObjectURL(photo.url)
+      previews.current.delete(photo.url)
+    }
+    setPhotos(photos.filter((_, position) => position !== index))
+  }
+
+  function movePhoto(index: number, direction: -1 | 1) {
+    if (request.current) return
+    const target = index + direction
+    if (target < 0 || target >= photos.length) return
+    const ordered = [...photos]
+    const [photo] = ordered.splice(index, 1)
+    ordered.splice(target, 0, photo)
+    setPhotos(ordered)
   }
 
   function changeText(event: ChangeEvent<HTMLTextAreaElement>) {
     setText(event.currentTarget.value)
   }
 
-  const canPublish = Boolean(text.trim() || photos.length)
+  const trimmedText = text.trim()
+  const changedText = trimmedText !== (post?.text ?? '')
+  const changedPhotos = Boolean(post && (
+    photos.length !== post.photos.length
+    || photos.some((photo, index) => !('id' in photo) || photo.id !== post.photos[index]?.id)
+  ))
+  const canPublish = Boolean((trimmedText || photos.length) && (!post || changedText || changedPhotos))
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -63,21 +92,32 @@ export function useNewPost(token: string, onPublished: () => void) {
     setBusy(true)
 
     try {
-      await createPost(token, text.trim(), photos.map(({ file }) => file), controller.signal)
+      if (post) {
+        await updatePost(
+          token, post.id, changedText ? trimmedText : undefined,
+          changedPhotos ? photos.map((photo) => 'file' in photo ? photo.file : photo) : undefined,
+          controller.signal,
+        )
+      } else {
+        const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
+        await createPost(token, trimmedText, files, controller.signal)
+      }
       if (controller.signal.aborted) return
-      toast.success('Запись опубликована.')
+      toast.success(post ? 'Изменения сохранены.' : 'Запись опубликована.')
       onPublished()
     } catch (error) {
       if (controller.signal.aborted) return
       const status = error instanceof HttpError ? error.status : undefined
       if (status === 413) toast.error('Фото слишком большое. Максимум 20 МБ на файл.')
       else if (status === 415) toast.error('Формат фото не поддерживается.')
-      else toast.error('Не удалось опубликовать запись. Черновик сохранён на экране.')
+      else if (post && status === 404) toast.error('Эта запись больше недоступна.')
+      else if (post && status === 403) toast.error('Эту запись может изменить только автор.')
+      else toast.error(post ? 'Не удалось сохранить изменения. Черновик остался на экране.' : 'Не удалось опубликовать запись. Черновик сохранён на экране.')
     } finally {
       if (!controller.signal.aborted) setBusy(false)
       request.current = null
     }
   }
 
-  return { photos, text, busy, canPublish, addPhotos, removePhoto, changeText, publish }
+  return { photos, text, busy, canPublish, addPhotos, removePhoto, movePhoto, changeText, publish }
 }

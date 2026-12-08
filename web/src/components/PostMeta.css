@@ -7,7 +7,7 @@
   font-size: 0.9rem;
 }
 
-.post-meta time { color: #bfb6c8; }
+
 
 .post-author {
   display: flex;
@@ -30,4 +30,4 @@
   background: linear-gradient(145deg, #462637, #192941);
 }
 
-.post-meta time { flex: none; font-size: 0.8125rem; }
+.post-meta time { flex: none; margin-inline-start: auto; color: #bfb6c8; font-size: 0.8125rem; }

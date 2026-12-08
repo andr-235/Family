@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
-import { getPosts } from '../api/posts'
+import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { HttpError } from '../api/client'
+import { deletePost, getPosts } from '../api/posts'
 import type { Post } from '../api/posts'
 
 type Feed = { posts: Post[]; nextOffset: number | null; failed: boolean }
@@ -9,6 +11,11 @@ export function useFeed(token: string) {
   const [attempt, setAttempt] = useState(0)
   const [feed, setFeed] = useState<Feed | null>(null)
   const [loading, setLoading] = useState(true)
+
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const deletion = useRef<AbortController | null>(null)
+
+  useEffect(() => () => deletion.current?.abort(), [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -40,5 +47,29 @@ export function useFeed(token: string) {
     setAttempt((value) => value + 1)
   }
 
-  return { feed, loading, showMore, retry }
+  async function remove(postId: string) {
+    if (deletion.current) return
+    const controller = new AbortController()
+    deletion.current = controller
+    setDeletingId(postId)
+    try {
+      await deletePost(token, postId, controller.signal)
+      if (controller.signal.aborted) return
+      setFeed(null)
+      setLoading(true)
+      setOffset(0)
+      setAttempt((value) => value + 1)
+      toast.success('Запись удалена. Её можно восстановить в профиле.')
+    } catch (error) {
+      if (controller.signal.aborted) return
+      toast.error(error instanceof HttpError && error.status === 403
+        ? 'Удалить запись может только её автор.'
+        : 'Не удалось удалить запись. Попробуй ещё раз.')
+    } finally {
+      deletion.current = null
+      if (!controller.signal.aborted) setDeletingId(null)
+    }
+  }
+
+  return { feed, loading, showMore, retry, remove, deletingId }
 }
