@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -49,3 +49,24 @@ class LoggingSettings(BaseSettings):
     level: Literal[
         "TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"
     ] = "INFO"
+
+
+CorsOrigin = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?$",
+    ),
+]
+
+
+class CorsSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="CORS_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    allowed_origins: tuple[CorsOrigin, ...] = ()

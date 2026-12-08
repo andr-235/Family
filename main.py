@@ -1,12 +1,20 @@
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.auth import router as auth_router
 from app.api.errors import validation_error
 from app.api.middleware import log_request
+from app.core.config import CorsSettings
 from app.core.lifespan import lifespan
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
 app.middleware("http")(log_request)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CorsSettings().allowed_origins,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 app.exception_handler(RequestValidationError)(validation_error)
