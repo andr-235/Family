@@ -6,6 +6,7 @@ from secrets import token_urlsafe
 
 from loguru import logger
 
+from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
 from app.repositories.sessions import SessionsRepository
 
@@ -51,6 +52,11 @@ class AuthService:
 
         logger.info("Session created | account_id={}", account.id)
         return token, expires_at
+
+    async def current_account(self, token: str) -> Account | None:
+        return await self._sessions.get_active_account(
+            _hash_session_token(token), datetime.now(UTC)
+        )
 
     async def logout(self, token: str) -> bool:
         token_hash = _hash_session_token(token)
