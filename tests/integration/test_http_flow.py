@@ -1,0 +1,244 @@
+import json
+import os
+from contextlib import redirect_stdout
+from datetime import UTC, datetime, timedelta
+from io import StringIO
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase, skipUnless
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from sqlalchemy import update
+
+from app.cli import create_owner
+from app.console.accounts import run_accounts_cli
+from app.core.utils.tokens import hash_token
+from app.models.session import LoginSession
+from main import app
+from tests.http_helpers import png, request
+
+PREFIX = "/api/v1"
+INVITES = f"{PREFIX}/invitations"
+POSTS = f"{PREFIX}/posts"
+ORIGIN = "https://family.example"
+PASSWORD = "disposable-family-ci-password"
+
+
+@skipUnless(
+    os.environ.get("GITHUB_ACTIONS") == "true"
+    and os.environ.get("POSTGRES_DB") == "family_http_ci",
+    "Requires the isolated API database in GitHub Actions",
+)
+class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        photos = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"MEDIA_ROOT": photos}))
+        await self.enterAsyncContext(app.router.lifespan_context(app))
+
+    async def test_family_workflow(self) -> None:
+        await self._bootstrap_owner()
+        owner = await self._login("owner")
+        owner_id = await self._check_sessions(owner)
+        member = await self._invite_member(owner)
+        await self._check_posts(owner, owner_id, member)
+
+    async def test_cors_preflight(self) -> None:
+        for origin, expected in ((ORIGIN, 200), ("https://other.example", 400)):
+            with self.subTest(origin=origin):
+                status, headers, _ = await request(
+                    app,
+                    "OPTIONS",
+                    POSTS,
+                    extra_headers=(
+                        (b"origin", origin.encode()),
+                        (b"access-control-request-method", b"PATCH"),
+                        (
+                            b"access-control-request-headers",
+                            b"authorization, content-type",
+                        ),
+                    ),
+                )
+                self.assertEqual(status, expected)
+                self.assertEqual(
+                    headers.get(b"access-control-allow-origin"),
+                    origin.encode() if expected == 200 else None,
+                )
+
+    async def _bootstrap_owner(self) -> None:
+        output = StringIO()
+        with (
+            patch("sys.argv", ["family", "create-owner"]),
+            patch("app.console.accounts.sys.stdin.isatty", return_value=True),
+            patch("builtins.input", return_value=" Owner "),
+            patch("app.console.accounts.getpass", side_effect=[PASSWORD, PASSWORD]),
+            redirect_stdout(output),
+        ):
+            await run_accounts_cli(create_owner)
+        self.assertIn("Владелец создан:", output.getvalue())
+        self.assertNotIn(PASSWORD, output.getvalue())
+        self.assertIsNone(await create_owner("second-owner", PASSWORD))
+
+    async def _login(self, login: str) -> str:
+        status, headers, data = await request(
+            app,
+            "POST",
+            f"{PREFIX}/auth/login",
+            payload={"login": login, "password": PASSWORD},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get(b"cache-control"), b"no-store")
+        assert isinstance(data, dict)
+        self.assertEqual(set(data), {"access_token", "token_type", "expires_at"})
+        self.assertEqual(data["token_type"], "bearer")
+        token = data["access_token"]
+        assert isinstance(token, str)
+        return token
+
+    async def _check_sessions(self, owner: str) -> str:
+        login = f"{PREFIX}/auth/login"
+        wrong = await request(
+            app, "POST", login, payload={"login": "owner", "password": "wrong"}
+        )
+        missing = await request(
+            app, "POST", login, payload={"login": "missing", "password": "wrong"}
+        )
+        self.assertEqual((wrong[0], wrong[2]), (missing[0], missing[2]))
+        self.assertEqual(wrong[0], 401)
+
+        me = f"{PREFIX}/me"
+        await self._status(401, "GET", me)
+        status, headers, account = await request(app, "GET", me, bearer=owner)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+        assert isinstance(account, dict)
+        self.assertEqual(set(account), {"id", "login", "role", "created_at"})
+        self.assertEqual((account["login"], account["role"]), ("owner", "owner"))
+        owner_id = account["id"]
+        assert isinstance(owner_id, str)
+
+        revoked = await self._login("owner")
+        result = await request(app, "POST", f"{PREFIX}/auth/logout", bearer=revoked)
+        self.assertEqual((result[0], result[2]), (204, None))
+        await self._status(401, "GET", me, bearer=revoked)
+        await self._status(401, "POST", f"{PREFIX}/auth/logout", bearer=revoked)
+        await self._status(200, "GET", me, bearer=owner)
+
+        expired = await self._login("owner")
+        now = datetime.now(UTC)
+        async with app.state.session_factory() as session, session.begin():
+            await session.execute(
+                update(LoginSession)
+                .where(LoginSession.token_hash == hash_token(expired))
+                .values(
+                    created_at=now - timedelta(hours=2),
+                    expires_at=now - timedelta(hours=1),
+                )
+            )
+        await self._status(401, "GET", me, bearer=expired)
+        return owner_id
+
+    async def _invite_member(self, owner: str) -> str:
+        await self._status(401, "POST", INVITES)
+        status, headers, invitation = await request(app, "POST", INVITES, bearer=owner)
+        self.assertEqual(status, 201)
+        self.assertEqual(headers.get(b"cache-control"), b"no-store")
+        assert isinstance(invitation, dict)
+        url = urlsplit(invitation["invite_url"])
+        self.assertEqual(
+            (url.scheme, url.netloc, url.path), ("https", "family.example", "/invite")
+        )
+        self.assertEqual(url.query, "")
+        token = parse_qs(url.fragment)["token"][0]
+
+        accept = f"{INVITES}/accept"
+        await self._status(
+            409,
+            "POST",
+            accept,
+            payload={"token": token, "login": "owner", "password": PASSWORD},
+        )
+        payload = {"token": token, "login": "member", "password": PASSWORD}
+        status, _, account = await request(app, "POST", accept, payload=payload)
+        self.assertEqual(status, 201)
+        assert isinstance(account, dict)
+        self.assertEqual(set(account), {"id", "login", "role", "created_at"})
+        self.assertEqual(account["role"], "member")
+        await self._status(400, "POST", accept, payload=payload)
+        member = await self._login("member")
+        await self._status(403, "POST", INVITES, bearer=member)
+        await self._status(409, "POST", INVITES, bearer=owner)
+        return member
+
+    async def _check_posts(self, owner: str, owner_id: str, member: str) -> None:
+        red, blue = png("red"), png("blue")
+        status, _, initial = await request(
+            app,
+            "POST",
+            POSTS,
+            bearer=owner,
+            form=[("text", "caption"), ("photos", red), ("photos", blue)],
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(initial, dict)
+        self.assertEqual(initial["author_id"], owner_id)
+        post_url = f"{POSTS}/{initial['id']}"
+        first, second = initial["photos"]
+        await self._status(401, "GET", first["url"])
+        status, headers, data = await request(app, "GET", first["url"], bearer=member)
+        self.assertEqual((status, data), (200, red))
+        self.assertEqual(headers.get(b"content-type"), b"image/png")
+        self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+        await self._status(
+            403, "PATCH", post_url, bearer=member, form=[("text", "denied")]
+        )
+        await self._status(403, "DELETE", post_url, bearer=member)
+
+        await self._status(
+            415,
+            "PATCH",
+            post_url,
+            bearer=owner,
+            form=[
+                ("text", "must roll back"),
+                ("photo_order", '[{"upload":0}]'),
+                ("photos", b"bad"),
+            ],
+        )
+        status, _, unchanged = await request(app, "GET", post_url, bearer=member)
+        self.assertEqual((status, unchanged), (200, initial))
+
+        status, _, edited = await request(
+            app,
+            "PATCH",
+            post_url,
+            bearer=owner,
+            form=[("text", ""), ("photo_order", json.dumps([{"id": second["id"]}]))],
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(edited, dict)
+        self.assertIsNone(edited["text"])
+        self.assertEqual(edited["photos"], [{**second, "position": 1}])
+        await self._status(404, "GET", first["url"], bearer=owner)
+
+        await self._status(
+            201, "POST", POSTS, bearer=member, form=[("text", "by member")]
+        )
+        status, _, feed = await request(
+            app, "GET", f"{POSTS}?limit=1&offset=1", bearer=member
+        )
+        self.assertEqual(
+            (status, feed), (200, {"items": [edited], "limit": 1, "offset": 1})
+        )
+        status, _, body = await request(app, "DELETE", post_url, bearer=owner)
+        self.assertEqual((status, body), (204, None))
+        for token in (owner, member):
+            await self._status(404, "GET", post_url, bearer=token)
+            await self._status(404, "GET", second["url"], bearer=token)
+        status, _, remaining = await request(app, "GET", POSTS, bearer=owner)
+        self.assertEqual(status, 200)
+        assert isinstance(remaining, dict)
+        self.assertEqual([post["text"] for post in remaining["items"]], ["by member"])
+
+    async def _status(self, expected: int, method: str, path: str, **kwargs) -> None:
+        status, _, _ = await request(app, method, path, **kwargs)
+        self.assertEqual(status, expected, f"{method} {path}")
