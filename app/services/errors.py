@@ -16,3 +16,11 @@ class PostNotFoundError(Exception):
 
 class PostForbiddenError(Exception):
     pass
+
+
+class PostAlreadyActiveError(Exception):
+    pass
+
+
+class PostRestoreExpiredError(Exception):
+    pass

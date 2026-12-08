@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from contextlib import redirect_stdout
@@ -7,12 +8,14 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 
 from app.cli import create_owner
 from app.console.accounts import run_accounts_cli
 from app.core.utils.tokens import hash_token
+from app.models.post import Post
 from app.models.session import LoginSession
 from main import app
 from tests.http_helpers import png, request
@@ -238,6 +241,53 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         assert isinstance(remaining, dict)
         self.assertEqual([post["text"] for post in remaining["items"]], ["by member"])
+        await self._check_restore(owner, member, edited, first["url"])
+
+    async def _check_restore(
+        self, owner: str, member: str, post: dict, removed_url: str
+    ) -> None:
+        post_id = UUID(post["id"])
+        url = f"{POSTS}/{post_id}"
+        restore = f"{url}/restore"
+        trash = f"{PREFIX}/me/deleted-posts"
+        await self._status(401, "GET", trash)
+        await self._status(404, "POST", restore, bearer=member)
+        status, _, theirs = await request(app, "GET", trash, bearer=member)
+        self.assertEqual((status, theirs), (200, {"items": []}))
+        status, _, deleted_posts = await request(app, "GET", trash, bearer=owner)
+        self.assertEqual(status, 200)
+        assert isinstance(deleted_posts, dict)
+        (item,) = deleted_posts["items"]
+        self.assertEqual(
+            set(item), {"id", "text", "deleted_at", "restore_until", "photo_count"}
+        )
+        self.assertEqual((item["id"], item["photo_count"]), (str(post_id), 1))
+
+        responses = await asyncio.gather(
+            request(app, "POST", restore, bearer=owner),
+            request(app, "POST", restore, bearer=owner),
+        )
+        self.assertCountEqual([status for status, _, _ in responses], [200, 409])
+        for status, _, restored in responses:
+            if status == 200:
+                self.assertEqual(restored, post)
+        await self._status(200, "GET", post["photos"][0]["url"], bearer=member)
+        await self._status(404, "GET", removed_url, bearer=owner)
+
+        await self._status(204, "DELETE", url, bearer=owner)
+        async with app.state.session_factory() as session, session.begin():
+            await session.execute(
+                update(Post)
+                .where(Post.id == post_id)
+                .values(deleted_at=datetime.now(UTC) - timedelta(days=8))
+            )
+        status, _, deleted_posts = await request(app, "GET", trash, bearer=owner)
+        self.assertEqual((status, deleted_posts), (200, {"items": []}))
+        await self._status(410, "POST", restore, bearer=owner)
+        await self._status(404, "POST", restore, bearer=member)
+        async with app.state.session_factory() as session, session.begin():
+            await session.execute(delete(Post).where(Post.id == post_id))
+        await self._status(404, "POST", restore, bearer=owner)
 
     async def _status(self, expected: int, method: str, path: str, **kwargs) -> None:
         status, _, _ = await request(app, method, path, **kwargs)

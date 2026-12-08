@@ -1,11 +1,12 @@
 import json
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.api.dependencies import get_auth_service, get_posts_service
 from app.infrastructure.photo_storage import PhotoStorage
@@ -30,7 +31,20 @@ class MemoryPosts:
         posts.sort(key=lambda post: (post.created_at, post.id), reverse=True)
         return posts[offset : offset + limit]
 
-    async def get_visible(self, post_id, *, lock=False):
+    async def list_deleted(self, author_id, cutoff):
+        posts = [
+            post
+            for post in self.posts.values()
+            if post.author_id == author_id
+            and post.deleted_at is not None
+            and post.deleted_at > cutoff
+        ]
+        return sorted(posts, key=lambda post: (post.deleted_at, post.id), reverse=True)
+
+    async def get_for_update(self, post_id):
+        return self.posts.get(post_id)
+
+    async def get_visible(self, post_id):
         post = self.posts.get(post_id)
         return post if post is not None and post.deleted_at is None else None
 
@@ -59,7 +73,8 @@ class PostsApiTest(IsolatedAsyncioTestCase):
             "member": SimpleNamespace(id=uuid4()),
         }
         self.auth.current_account.side_effect = self.accounts.get
-        self.repo = Mock(spec_set=PostsRepository, wraps=MemoryPosts())
+        self.memory_posts = MemoryPosts()
+        self.repo = Mock(spec_set=PostsRepository, wraps=self.memory_posts)
         self.service = PostsService(self.repo, PhotoStorage(self.root), transaction)
         app.dependency_overrides[get_auth_service] = lambda: self.auth
         app.dependency_overrides[get_posts_service] = lambda: self.service
@@ -67,6 +82,94 @@ class PostsApiTest(IsolatedAsyncioTestCase):
 
     async def call(self, method, path=POSTS, *, bearer: str | None = "owner", **kwargs):
         return await request(app, method, path, bearer=bearer, **kwargs)
+
+    async def test_restore_keeps_remaining_photo_order_and_visibility(self) -> None:
+        trash = "/api/v1/me/deleted-posts"
+        status, _, created = await self.call(
+            "POST",
+            form=[
+                ("photos", png("red")),
+                ("photos", png("blue")),
+                ("photos", png("green")),
+            ],
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(created, dict)
+        url = f"{POSTS}/{created['id']}"
+        removed, second, third = created["photos"]
+        status, _, edited = await self.call(
+            "PATCH",
+            url,
+            form=[
+                ("photo_order", json.dumps([{"id": third["id"]}, {"id": second["id"]}]))
+            ],
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(edited, dict)
+        self.assertEqual((await self.call("POST", f"{url}/restore"))[0], 409)
+        self.assertEqual((await self.call("DELETE", url))[0], 204)
+        self.assertEqual((await self.call("GET", trash, bearer=None))[0], 401)
+        self.assertEqual(
+            (await self.call("POST", f"{url}/restore", bearer=None))[0], 401
+        )
+        self.assertEqual(
+            (await self.call("GET", trash, bearer="member"))[2], {"items": []}
+        )
+        self.assertEqual(
+            (await self.call("POST", f"{url}/restore", bearer="member"))[0], 404
+        )
+
+        status, headers, deleted = await self.call("GET", trash)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+        assert isinstance(deleted, dict)
+        (item,) = deleted["items"]
+        self.assertEqual(
+            set(item), {"id", "text", "deleted_at", "restore_until", "photo_count"}
+        )
+        self.assertEqual((item["id"], item["photo_count"]), (created["id"], 2))
+        self.assertEqual(
+            datetime.fromisoformat(item["restore_until"])
+            - datetime.fromisoformat(item["deleted_at"]),
+            timedelta(days=7),
+        )
+        self.assertEqual((await self.call("GET", second["url"]))[0], 404)
+        status, _, restored = await self.call("POST", f"{url}/restore")
+        self.assertEqual((status, restored), (200, edited))
+        self.assertEqual(
+            [photo["id"] for photo in edited["photos"]], [third["id"], second["id"]]
+        )
+        self.assertEqual(
+            (await self.call("GET", second["url"], bearer="member"))[2], png("blue")
+        )
+        self.assertEqual((await self.call("GET", removed["url"]))[0], 404)
+        self.assertEqual((await self.call("GET", trash))[2], {"items": []})
+
+    async def test_restore_deadline_is_exclusive_and_private(self) -> None:
+        status, _, created = await self.call("POST", form=[("text", "archived")])
+        self.assertEqual(status, 201)
+        assert isinstance(created, dict)
+        post_id = UUID(created["id"])
+        post = self.memory_posts.posts[post_id]
+        now = datetime.now(UTC)
+        trash = "/api/v1/me/deleted-posts"
+        restore = f"{POSTS}/{post_id}/restore"
+        with patch("app.services.posts.datetime") as clock:
+            clock.now.return_value = now
+            post.deleted_at = now - timedelta(days=7) + timedelta(microseconds=1)
+            _, _, data = await self.call("GET", trash)
+            assert isinstance(data, dict)
+            self.assertEqual(len(data["items"]), 1)
+
+            post.deleted_at = now - timedelta(days=7)
+            self.assertEqual((await self.call("GET", trash))[2], {"items": []})
+            self.assertEqual(
+                (await self.call("POST", restore, bearer="member"))[0], 404
+            )
+            self.assertEqual((await self.call("POST", restore))[0], 410)
+            self.assertIsNotNone(post.deleted_at)
+            del self.memory_posts.posts[post_id]
+            self.assertEqual((await self.call("POST", restore))[0], 404)
 
     async def test_feed_pagination_and_shared_access(self) -> None:
         self.assertEqual((await self.call("GET", bearer=None))[0], 401)

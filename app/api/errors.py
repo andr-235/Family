@@ -3,7 +3,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoTooLargeError
-from app.services.errors import InvalidPostError, PostForbiddenError, PostNotFoundError
+from app.services.errors import (
+    InvalidPostError,
+    PostAlreadyActiveError,
+    PostForbiddenError,
+    PostNotFoundError,
+    PostRestoreExpiredError,
+)
 
 
 async def validation_error(
@@ -21,6 +27,8 @@ _post_errors = {
     InvalidPostError: (422, "Некорректный состав публикации."),
     PostForbiddenError: (403, "Только автор может менять публикацию."),
     PostNotFoundError: (404, "Публикация или фото не найдены."),
+    PostAlreadyActiveError: (409, "Публикация уже активна."),
+    PostRestoreExpiredError: (410, "Срок восстановления истёк."),
     PhotoTooLargeError: (413, "Фото больше 20 МБ."),
     InvalidPhotoError: (415, "Неподдерживаемое или повреждённое изображение."),
 }
