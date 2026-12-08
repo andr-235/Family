@@ -2,6 +2,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from uuid import UUID
 
+from app.core.utils.credentials import normalize_login
 from app.core.utils.passwords import hash_password
 from app.repositories.accounts import AccountsRepository
 
@@ -16,9 +17,10 @@ class AccountsService:
         self._begin = begin
 
     async def create_owner(self, login: str, password: str) -> UUID | None:
-        login = login.strip().lower()
+        login = normalize_login(login)
         if not login or not password.strip():
             raise ValueError("Логин и пароль не должны быть пустыми.")
         password_hash = await hash_password(password)
         async with self._begin():
-            return await self._accounts.create_owner(login, password_hash)
+            account = await self._accounts.create(login, password_hash, role="owner")
+        return account.id if account is not None else None
