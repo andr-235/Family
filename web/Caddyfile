@@ -1,0 +1,21 @@
+{
+	admin off
+}
+
+:8080 {
+	header Referrer-Policy no-referrer
+
+	@backend path /api /api/* /health
+	handle @backend {
+		reverse_proxy api:8000
+	}
+
+	root * /srv
+	handle /assets/* {
+		file_server
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

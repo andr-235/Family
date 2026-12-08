@@ -42,3 +42,13 @@ tasks:
     desc: Применить миграции из образа API
     cmds:
       - docker compose run --rm api alembic upgrade head
+
+  local:up:
+    desc: Запустить веб-интерфейс и API Family только на localhost
+    cmds:
+      - docker compose -f compose.yaml -f compose.private.yaml up -d --wait
+
+  local:stop:
+    desc: Остановить локальный Family без удаления данных
+    cmds:
+      - docker compose -f compose.yaml -f compose.private.yaml stop

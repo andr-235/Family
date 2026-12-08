@@ -155,4 +155,10 @@ jobs:
           POSTGRES_DB: family_ci
           POSTGRES_USER: family_ci
           POSTGRES_PASSWORD: ci-placeholder
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.private.yaml config --format json |
+            jq -e '((.services.db.ports // []) | length == 0) and
+                   ((.services.api.ports // []) | length == 0) and
+                   ((.services.web.ports | length) == 1) and
+                   (.services.web.ports[0].host_ip == "127.0.0.1")'
