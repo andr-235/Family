@@ -39,7 +39,7 @@ export function LoginForm({ onSubmit, busy }: Props) {
         <PasswordInput label="Пароль" id="password" name="password"
           placeholder="Пароль" autoComplete="current-password" required readOnly={busy} />
 
-        <Button type="submit" disabled={busy}>
+        <Button className="button-outline-pulse" type="submit" disabled={busy}>
           <LogIn size={22} strokeWidth={1.6} aria-hidden="true" />
           {busy ? 'Входим…' : 'Войти'}
         </Button>

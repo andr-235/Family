@@ -1,0 +1,33 @@
+.post-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 10px;
+  font-size: 0.9rem;
+}
+
+.post-meta time { color: #bfb6c8; }
+
+.post-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.post-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border: 1px solid #c7b2de50;
+  border-radius: 50%;
+  color: #eee1fa;
+  background: linear-gradient(145deg, #462637, #192941);
+}
+
+.post-meta time { flex: none; font-size: 0.8125rem; }

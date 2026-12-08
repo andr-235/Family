@@ -1,0 +1,39 @@
+.bottom-nav {
+  position: fixed;
+  z-index: 3;
+  inset-inline: 0;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(calc(100% - 32px), 448px);
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  justify-items: center;
+  align-items: center;
+  padding: 6px 12px;
+  border: 1px solid #c8b3e333;
+  border-radius: 999px;
+  background: #171622f5;
+}
+
+.bottom-nav .bottom-nav-button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: #bfb6c8;
+}
+
+.bottom-nav-button:not(.button-gradient) { border: 0; background: transparent; }
+.bottom-nav-button[aria-current='page'] { color: var(--ink); }
+.bottom-nav .button-gradient { color: var(--ink); border-width: 2px; --outline-size: 2px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bottom-nav .bottom-nav-button {
+    transition: color 160ms ease-out, background-color 160ms ease-out, transform 110ms ease-out;
+  }
+
+  .bottom-nav .bottom-nav-button:active { transform: scale(0.94); }
+}

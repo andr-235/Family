@@ -25,16 +25,6 @@ button:not(:disabled) { cursor: pointer; }
 }
 
 
-.signed-in {
-  max-width: 480px;
-  min-height: 100svh;
-  margin-inline: auto;
-  padding: 56px 25px 32px;
-  background: var(--surface);
-}
-
-.signed-in .button-gradient { margin-top: 30px; }
-
 .family-toaster[data-sonner-toaster][data-sonner-theme='dark'] {
   --normal-bg: var(--surface);
   --normal-bg-hover: #1c1826;

@@ -17,3 +17,36 @@
 }
 
 .button-gradient:disabled { opacity: 0.6; }
+
+.button-outline-pulse { position: relative; }
+
+.button-outline-pulse::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--outline-size, 1.5px));
+  padding: var(--outline-size, 1.5px);
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(110deg, #ac65f1, #e46baf 43%, #f5ad58);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button-outline-pulse:not(:disabled)::after {
+    animation: button-outline-pulse 2.8s ease-in-out infinite;
+  }
+}
+
+@keyframes button-outline-pulse {
+  0%, 100% { opacity: 0.1; }
+  50% { opacity: 0.68; }
+}
+
+@media (hover: hover) {
+  .button-outline-pulse:not(:disabled):hover::after {
+    animation: none;
+    opacity: 1;
+  }
+}
