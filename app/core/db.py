@@ -20,7 +20,7 @@ def create_db_engine() -> AsyncEngine:
         "postgresql+psycopg",
         username=settings.user,
         password=settings.password.get_secret_value(),
-        host="127.0.0.1",
+        host=settings.host,
         port=settings.port,
         database=settings.db,
     )
