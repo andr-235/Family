@@ -1,0 +1,6 @@
+.deleted-posts { margin-top: 24px; color: #bfb6c8; }
+.deleted-posts ul { margin: 0; padding: 0; list-style: none; }
+.deleted-posts li + li { margin-top: 18px; padding-top: 18px; border-top: 1px solid #e6d9fc26; }
+.deleted-posts li p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.deleted-posts .deleted-post-text { color: var(--ink); white-space: pre-wrap; }
+.deleted-posts li button { min-height: 44px; margin-top: 6px; }

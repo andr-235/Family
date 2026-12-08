@@ -1,18 +1,23 @@
-import { ChevronLeft, ImagePlus, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ImagePlus, X } from 'lucide-react'
+import { useReducedMotion } from 'motion/react'
+import * as m from 'motion/react-m'
+import type { Post } from '../api/posts'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
+import { StoredPhotoPreview } from '../components/StoredPhotoPreview'
 import { photoLimit, useNewPost } from '../hooks/useNewPost'
 import './NewPost.css'
 
-type Props = { token: string; onBack: () => void; onPublished: () => void }
+type Props = { token: string; onBack: () => void; onPublished: () => void; post?: Post }
 
-export function NewPost({ token, onBack, onPublished }: Props) {
-  const { photos, text, busy, canPublish, addPhotos, removePhoto, changeText, publish } =
-    useNewPost(token, onPublished)
+export function NewPost({ token, onBack, onPublished, post }: Props) {
+  const reduceMotion = useReducedMotion()
+  const { photos, text, busy, canPublish, addPhotos, removePhoto, movePhoto, changeText, publish } =
+    useNewPost(token, onPublished, post)
 
   return (
     <main>
-      <PageHeader title="Новая запись" leading={
+      <PageHeader title={post ? 'Редактировать запись' : 'Новая запись'} leading={
         <Button variant="plain" aria-label="Назад в ленту" disabled={busy} onClick={onBack}>
           <ChevronLeft aria-hidden="true" size={22} />
         </Button>
@@ -20,13 +25,28 @@ export function NewPost({ token, onBack, onPublished }: Props) {
       <form className="new-post" onSubmit={(event) => void publish(event)} aria-busy={busy}>
         {photos.length > 0 && (
           <ul className="new-post-photos" aria-label="Выбранные фото">
-            {photos.map(({ url }, index) => (
-              <li key={url}>
-                <img src={url} alt={`Фото ${index + 1}`} />
-                <Button variant="plain" disabled={busy} aria-label={`Убрать фото ${index + 1}`}
-                  onClick={() => removePhoto(url)}><X aria-hidden="true" size={17} /></Button>
-              </li>
-            ))}
+            {photos.map((photo, index) => {
+              const alt = `Фото ${index + 1}`
+              return (
+                <m.li key={'url' in photo ? photo.url : photo.id}
+                  layout={post && !reduceMotion ? 'position' : false}
+                  transition={{ duration: 0.34, ease: [0.35, 0, 0.3, 1] }}>
+                  {'url' in photo
+                    ? <img src={photo.url} alt={alt} />
+                    : post && <StoredPhotoPreview token={token} postId={post.id} photoId={photo.id} alt={alt} />}
+                  <Button variant="plain" disabled={busy} aria-label={`Убрать фото ${index + 1}`}
+                    onClick={() => removePhoto(index)}><X aria-hidden="true" size={17} /></Button>
+                  {post && photos.length > 1 && (
+                    <div className="post-photo-order">
+                      <Button variant="plain" disabled={busy || index === 0} aria-label={`Фото ${index + 1}: левее`}
+                        onClick={() => movePhoto(index, -1)}><ChevronLeft aria-hidden="true" size={17} /></Button>
+                      <Button variant="plain" disabled={busy || index === photos.length - 1} aria-label={`Фото ${index + 1}: правее`}
+                        onClick={() => movePhoto(index, 1)}><ChevronRight aria-hidden="true" size={17} /></Button>
+                    </div>
+                  )}
+                </m.li>
+              )
+            })}
           </ul>
         )}
         <p className="new-post-count">{photos.length} из {photoLimit} фото</p>
@@ -42,7 +62,7 @@ export function NewPost({ token, onBack, onPublished }: Props) {
             placeholder="Подпись (необязательно)" />
         </label>
         <Button type="submit" disabled={busy || !canPublish}>
-          {busy ? 'Публикуем…' : 'Опубликовать'}
+          {post ? (busy ? 'Сохраняем…' : 'Сохранить') : (busy ? 'Публикуем…' : 'Опубликовать')}
         </Button>
       </form>
     </main>
