@@ -25,3 +25,20 @@ tasks:
     desc: Запустить FastAPI локально с автообновлением
     cmds:
       - uv run --locked uvicorn main:app --reload --no-access-log
+
+
+  api:docker:up:
+    desc: Собрать и запустить API в Docker
+    cmds:
+      - docker compose up -d --wait --no-recreate db
+      - docker compose up -d --build --wait --no-deps api
+
+  api:docker:stop:
+    desc: Остановить контейнер API, не трогая PostgreSQL и тома
+    cmds:
+      - docker compose stop api
+
+  api:docker:migrate:
+    desc: Применить миграции из образа API
+    cmds:
+      - docker compose run --rm api alembic upgrade head
