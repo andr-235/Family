@@ -24,4 +24,4 @@ tasks:
   api:run:
     desc: Запустить FastAPI локально с автообновлением
     cmds:
-      - uv run --locked uvicorn main:app --reload
+      - uv run --locked uvicorn main:app --reload --no-access-log
