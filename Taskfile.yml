@@ -1,0 +1,17 @@
+version: '3'
+
+tasks:
+  db:up:
+    desc: Запустить PostgreSQL и дождаться готовности
+    cmds:
+      - docker compose up -d --wait db
+
+  db:down:
+    desc: Остановить PostgreSQL, сохранив данные
+    cmds:
+      - docker compose down
+
+  api:run:
+    desc: Запустить FastAPI локально с автообновлением
+    cmds:
+      - uv run --locked uvicorn main:app --reload
