@@ -1,3 +1,16 @@
 # Family
 
 Семейный проект на Python.
+
+## PostgreSQL для разработки
+
+В Docker работает только база. FastAPI запускается локально из `.venv`, миграции Alembic запускаются отдельно.
+
+Если `.env` ещё нет, скопируй `.env.example` и задай `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD`. Порт по умолчанию: `127.0.0.1:55432`; его можно переопределить через `POSTGRES_PORT`.
+
+```powershell
+docker compose up -d --wait db
+docker compose down
+```
+
+Данные хранятся в именованном томе `pgdata`. Обычный `down` сохраняет базу; `down -v` удаляет том вместе с данными.
