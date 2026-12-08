@@ -11,6 +11,16 @@ tasks:
     cmds:
       - docker compose down
 
+  db:check:
+    desc: Check PostgreSQL from Python
+    cmds:
+      - uv run --locked python -m app.core.db
+
+  db:migrate:
+    desc: Применить ожидающие миграции Alembic
+    cmds:
+      - uv run --locked alembic upgrade head
+
   api:run:
     desc: Запустить FastAPI локально с автообновлением
     cmds:
