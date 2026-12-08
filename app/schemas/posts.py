@@ -37,3 +37,15 @@ class FeedResponse(BaseModel):
     items: list[PostResponse]
     limit: int
     offset: int
+
+
+class DeletedPostResponse(BaseModel):
+    id: UUID
+    text: str | None
+    deleted_at: AwareDatetime
+    restore_until: AwareDatetime
+    photo_count: int
+
+
+class DeletedPostsResponse(BaseModel):
+    items: list[DeletedPostResponse]

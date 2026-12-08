@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -28,15 +29,29 @@ class PostsRepository:
         )
         return list(rows)
 
-    async def get_visible(self, post_id: UUID, *, lock: bool = False) -> Post | None:
-        query = (
+    async def list_deleted(self, author_id: UUID, cutoff: datetime) -> list[Post]:
+        rows = await self.session.scalars(
+            select(Post)
+            .where(Post.author_id == author_id, Post.deleted_at > cutoff)
+            .options(selectinload(Post.photos))
+            .order_by(Post.deleted_at.desc(), Post.id.desc())
+        )
+        return list(rows)
+
+    async def get_visible(self, post_id: UUID) -> Post | None:
+        return await self.session.scalar(
             select(Post)
             .where(Post.id == post_id, Post.deleted_at.is_(None))
             .options(selectinload(Post.photos))
         )
-        if lock:
-            query = query.with_for_update()
-        return await self.session.scalar(query)
+
+    async def get_for_update(self, post_id: UUID) -> Post | None:
+        return await self.session.scalar(
+            select(Post)
+            .where(Post.id == post_id)
+            .options(selectinload(Post.photos))
+            .with_for_update()
+        )
 
     async def get_visible_photo(
         self, post_id: UUID, photo_id: UUID

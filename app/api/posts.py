@@ -91,6 +91,25 @@ async def delete_post(
     return Response(status_code=204, headers=_private)
 
 
+@router.post(
+    "/{post_id}/restore",
+    responses={
+        404: {"description": "Публикация не найдена"},
+        409: {"description": "Публикация уже активна"},
+        410: {"description": "Срок восстановления истёк"},
+    },
+)
+async def restore_post(
+    post_id: UUID,
+    account: CurrentAccountDep,
+    service: PostsServiceDep,
+    response: Response,
+) -> PostResponse:
+    post = await service.restore(post_id, account.id)
+    response.headers.update(_private)
+    return _post_response(post)
+
+
 @router.get(
     "/{post_id}/photos/{photo_id}",
     response_class=StreamingResponse,

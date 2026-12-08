@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Callable, Iterable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -12,9 +12,16 @@ from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
 from app.repositories.posts import PostsRepository
-from app.services.errors import InvalidPostError, PostForbiddenError, PostNotFoundError
+from app.services.errors import (
+    InvalidPostError,
+    PostAlreadyActiveError,
+    PostForbiddenError,
+    PostNotFoundError,
+    PostRestoreExpiredError,
+)
 
 MAX_PHOTOS = 10
+RESTORE_WINDOW = timedelta(days=7)
 
 
 class PostsService:
@@ -105,6 +112,23 @@ class PostsService:
             post = await self._lock_owned(post_id, author_id)
             post.deleted_at = datetime.now(UTC)
 
+    async def list_deleted(self, author_id: UUID) -> list[Post]:
+        return await self.posts.list_deleted(
+            author_id, datetime.now(UTC) - RESTORE_WINDOW
+        )
+
+    async def restore(self, post_id: UUID, author_id: UUID) -> Post:
+        async with self.begin():
+            post = await self.posts.get_for_update(post_id)
+            if post is None or post.author_id != author_id:
+                raise PostNotFoundError
+            if post.deleted_at is None:
+                raise PostAlreadyActiveError
+            if datetime.now(UTC) >= restore_deadline(post.deleted_at):
+                raise PostRestoreExpiredError
+            post.deleted_at = None
+        return post
+
     async def photo(self, post_id: UUID, photo_id: UUID) -> tuple[Path, str]:
         photo = await self.posts.get_visible_photo(post_id, photo_id)
         if photo is None:
@@ -112,8 +136,8 @@ class PostsService:
         return self.storage.path(photo.storage_key), photo.content_type
 
     async def _lock_owned(self, post_id: UUID, author_id: UUID) -> Post:
-        post = await self.posts.get_visible(post_id, lock=True)
-        if post is None:
+        post = await self.posts.get_for_update(post_id)
+        if post is None or post.deleted_at is not None:
             raise PostNotFoundError
         if post.author_id != author_id:
             raise PostForbiddenError
@@ -127,6 +151,10 @@ class PostsService:
             await asyncio.to_thread(
                 self.storage.remove, [photo.key for photo in photos]
             )
+
+
+def restore_deadline(deleted_at: datetime) -> datetime:
+    return deleted_at.astimezone(UTC) + RESTORE_WINDOW
 
 
 def _new_photo(photo: StoredPhoto, position: int) -> PostPhoto:
