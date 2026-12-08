@@ -1,0 +1,10 @@
+.login-wave {
+  position: absolute;
+  z-index: -1;
+  top: calc(100% - 1px);
+  left: 0;
+  width: 100%;
+  height: clamp(68px, 13svh, 108px);
+  fill: var(--paper);
+  pointer-events: none;
+}

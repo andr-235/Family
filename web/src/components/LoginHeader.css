@@ -1,0 +1,25 @@
+.login-header {
+  position: relative;
+  isolation: isolate;
+  min-height: clamp(178px, 30svh, 255px);
+  padding: clamp(28px, 6svh, 54px) 25px 0;
+  background: var(--paper);
+  color: var(--surface);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 1.55rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.login-header h1 {
+  margin: clamp(26px, 5svh, 48px) 0 0;
+  text-align: center;
+  font-size: clamp(2.6rem, 11vw, 3.65rem);
+  line-height: 1.05;
+  letter-spacing: -0.06em;
+}
