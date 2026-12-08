@@ -36,6 +36,7 @@ class PostgresSettings(_DotEnvSettings):
     user: Annotated[str, Field(min_length=1)]
     password: Annotated[SecretStr, Field(min_length=1)]
     db: Annotated[str, Field(min_length=1)]
+    host: Annotated[str, Field(min_length=1)] = "127.0.0.1"
     port: Annotated[int, Field(ge=1, le=65535)] = 55432
 
     def __init__(self) -> None:
