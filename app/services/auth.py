@@ -47,3 +47,15 @@ class AuthService:
 
         logger.info("Session created | account_id={}", account.id)
         return token, expires_at
+
+    async def logout(self, token: str) -> bool:
+        token_hash = sha256(token.encode()).hexdigest()
+        async with self.begin():
+            account_id = await self._sessions.delete_active(
+                token_hash, datetime.now(UTC)
+            )
+
+        if account_id is None:
+            return False
+        logger.info("Session revoked | account_id={}", account_id)
+        return True
