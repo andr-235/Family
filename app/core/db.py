@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from sqlalchemy import text
 from sqlalchemy.engine import URL
@@ -25,18 +27,24 @@ def create_db_engine() -> AsyncEngine:
     return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
+@asynccontextmanager
+async def open_db_engine() -> AsyncGenerator[AsyncEngine, None]:
+    engine = create_db_engine()
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def check_database() -> None:
-    engine = create_db_engine()
-    try:
+    async with open_db_engine() as engine:
         session_factory = create_session_factory(engine)
         async with session_factory() as session:
             print(await session.scalar(text("SELECT 1")))
-    finally:
-        await engine.dispose()
 
 
 if __name__ == "__main__":

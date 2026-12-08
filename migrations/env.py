@@ -4,7 +4,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy.engine import Connection
 
-from app.core.db import create_db_engine
+from app.core.db import open_db_engine
 from app.models import Base
 
 if context.config.config_file_name is not None:
@@ -24,12 +24,9 @@ def run_migrations(connection: Connection | None = None) -> None:
 
 
 async def run_async_migrations() -> None:
-    engine = create_db_engine()
-    try:
+    async with open_db_engine() as engine:
         async with engine.connect() as connection:
             await connection.run_sync(run_migrations)
-    finally:
-        await engine.dispose()
 
 
 if context.is_offline_mode():
