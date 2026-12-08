@@ -1,0 +1,19 @@
+.button-gradient {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 56px;
+  width: 100%;
+  padding: 10px 24px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(110deg, #8652b6, #a75895 43%, #c19460) border-box;
+  box-shadow: -2px 0 16px #a665d12a, 3px 2px 17px #eac09924;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.button-gradient:disabled { opacity: 0.6; }

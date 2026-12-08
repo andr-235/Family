@@ -1,0 +1,14 @@
+.input {
+  width: 100%;
+  min-height: 58px;
+  padding: 0 22px;
+  border: 1px solid #2e2f36;
+  border-radius: 999px;
+  color: var(--ink);
+  background: #1b1c21;
+}
+
+.input::placeholder {
+  color: #b6b5c0;
+  opacity: 1;
+}
