@@ -29,14 +29,17 @@ jobs:
           version: "0.11.6"
           enable-cache: true
 
+      - name: Sync locked dependencies
+        run: uv sync --locked
+
       - name: Lint
-        run: uvx ruff@0.15.17 check .
+        run: uv run --no-sync ruff check .
 
       - name: Check formatting
-        run: uvx ruff@0.15.17 format --check .
+        run: uv run --no-sync ruff format --check .
 
-      - name: Check locked dependencies and load FastAPI
-        run: uv run --locked python -c "from main import app; assert app.openapi()['openapi']"
+      - name: Load FastAPI
+        run: uv run --no-sync python -c "from main import app; assert app.openapi()['openapi']"
 
   compose:
     name: Docker Compose
