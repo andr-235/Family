@@ -4,9 +4,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.accounts import router as accounts_router
 from app.api.auth import router as auth_router
-from app.api.errors import validation_error
+from app.api.errors import install_post_errors, validation_error
 from app.api.invitations import router as invitations_router
 from app.api.middleware import log_request
+from app.api.posts import router as posts_router
 from app.core.config import CorsSettings
 from app.core.lifespan import lifespan
 
@@ -14,6 +15,8 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(accounts_router)
 app.include_router(invitations_router)
+app.include_router(posts_router)
+install_post_errors(app)
 app.middleware("http")(log_request)
 app.add_middleware(
     CORSMiddleware,

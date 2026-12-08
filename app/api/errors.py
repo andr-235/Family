@@ -1,6 +1,9 @@
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+
+from app.infrastructure.photo_storage import InvalidPhotoError, PhotoTooLargeError
+from app.services.errors import InvalidPostError, PostForbiddenError, PostNotFoundError
 
 
 async def validation_error(
@@ -12,3 +15,28 @@ async def validation_error(
         for error in exc.errors()
     ]
     return JSONResponse(status_code=422, content={"detail": errors})
+
+
+_post_errors = {
+    InvalidPostError: (422, "Некорректный состав публикации."),
+    PostForbiddenError: (403, "Только автор может менять публикацию."),
+    PostNotFoundError: (404, "Публикация или фото не найдены."),
+    PhotoTooLargeError: (413, "Фото больше 20 МБ."),
+    InvalidPhotoError: (415, "Неподдерживаемое или повреждённое изображение."),
+}
+
+
+def install_post_errors(app: FastAPI) -> None:
+    for error in _post_errors:
+        app.add_exception_handler(error, _post_error_response)
+
+
+async def _post_error_response(_request: Request, exc: Exception) -> JSONResponse:
+    status, detail = _post_errors[type(exc)]
+    if isinstance(exc, InvalidPostError) and str(exc):
+        detail = str(exc)
+    return JSONResponse(
+        status_code=status,
+        content={"detail": detail},
+        headers={"Cache-Control": "private, no-store"},
+    )
