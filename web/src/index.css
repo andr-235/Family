@@ -6,6 +6,8 @@
   --surface: #09090d;
   --paper: #fbf9fd;
   --ink: #f7f5fa;
+  --control-hover-time: 440ms;
+  --control-hover-ease: cubic-bezier(0.35, 0, 0.3, 1);
 }
 
 * { box-sizing: border-box; }
@@ -13,6 +15,25 @@ body { margin: 0; }
 input, button { font: inherit; }
 button:not(:disabled) { cursor: pointer; }
 :focus-visible { outline: 2px solid #c6a9f3; outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, summary):focus-visible { --control-hover-time: 360ms; }
+  @media (hover: hover) {
+    :where(button, summary):hover { --control-hover-time: 360ms; }
+  }
+
+  :where(button, summary) {
+    transition: background-color var(--control-hover-time) var(--control-hover-ease),
+      border-color var(--control-hover-time) var(--control-hover-ease),
+      color var(--control-hover-time) var(--control-hover-ease),
+      box-shadow var(--control-hover-time) var(--control-hover-ease),
+      opacity var(--control-hover-time) var(--control-hover-ease),
+      transform 110ms ease-out;
+  }
+  :where(button, summary) > svg {
+    transition: opacity var(--control-hover-time) var(--control-hover-ease);
+  }
+}
 
 .sr-only {
   position: absolute;

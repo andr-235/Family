@@ -100,13 +100,8 @@
   border-radius: 999px;
   color: #e3d6ec;
   background: transparent;
-  transition: color 160ms ease, background-color 160ms ease;
 }
 .post-photo-order button + button { box-shadow: -1px 0 0 #e6d9fc26; }
 .post-photo-order button:hover:not(:disabled) { background: #e6d9fc1e; color: var(--ink); }
 .post-photo-order button:focus-visible { outline: 2px solid #d5b8ef; outline-offset: -2px; }
 .post-photo-order button:disabled { color: #b2a1bf69; }
-
-@media (prefers-reduced-motion: reduce) {
-  .post-photo-order button { transition: none; }
-}

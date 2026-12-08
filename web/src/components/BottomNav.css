@@ -31,9 +31,5 @@
 .bottom-nav .button-gradient { color: var(--ink); border-width: 2px; --outline-size: 2px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .bottom-nav .bottom-nav-button {
-    transition: color 160ms ease-out, background-color 160ms ease-out, transform 110ms ease-out;
-  }
-
   .bottom-nav .bottom-nav-button:active { transform: scale(0.94); }
 }

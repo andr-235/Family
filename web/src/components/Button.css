@@ -20,6 +20,7 @@
 
 .button-outline-pulse { position: relative; }
 
+.button-outline-pulse::before,
 .button-outline-pulse::after {
   content: '';
   position: absolute;
@@ -33,20 +34,28 @@
   opacity: 0;
 }
 
+.button-outline-pulse:focus-visible:not(:disabled) {
+  box-shadow: -2px 0 14px #ac65f14d, 3px 2px 15px #f5ad5845;
+}
+.button-outline-pulse:focus-visible:not(:disabled)::before { opacity: 1; }
+
+@media (hover: hover) {
+  .button-outline-pulse:hover:not(:disabled) {
+    box-shadow: -2px 0 14px #ac65f14d, 3px 2px 15px #f5ad5845;
+  }
+  .button-outline-pulse:hover:not(:disabled)::before { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .button-outline-pulse::before {
+    transition: opacity var(--control-hover-time) var(--control-hover-ease);
+  }
   .button-outline-pulse:not(:disabled)::after {
-    animation: button-outline-pulse 2.8s ease-in-out infinite;
+    animation: button-outline-pulse 3.2s ease-in-out infinite;
   }
 }
 
 @keyframes button-outline-pulse {
   0%, 100% { opacity: 0.1; }
   50% { opacity: 0.68; }
-}
-
-@media (hover: hover) {
-  .button-outline-pulse:not(:disabled):hover::after {
-    animation: none;
-    opacity: 1;
-  }
 }
