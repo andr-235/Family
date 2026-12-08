@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from app.api.dependencies import get_auth_service, get_posts_service
 from app.infrastructure.photo_storage import PhotoStorage
 from app.models.post import Post
+from app.models.post_photo import PostPhoto
 from app.repositories.posts import PostsRepository
 from app.services.posts import PostsService
 from main import app
@@ -82,6 +83,26 @@ class PostsApiTest(IsolatedAsyncioTestCase):
 
     async def call(self, method, path=POSTS, *, bearer: str | None = "owner", **kwargs):
         return await request(app, method, path, bearer=bearer, **kwargs)
+
+    async def test_cleanup_retries_failed_file_deletion(self) -> None:
+        key = uuid4()
+        path = self.service.storage.path(key)
+        path.mkdir()
+        post = Post(id=uuid4(), photos=[PostPhoto(storage_key=key)])
+        repo = Mock(spec_set=PostsRepository)
+        repo.lock_expired.return_value = [post]
+        cleanup = PostsService(repo, self.service.storage, transaction)
+        now = datetime.now(UTC)
+
+        with patch("app.services.posts.datetime") as clock:
+            clock.now.return_value = now
+            self.assertEqual(await cleanup.purge_expired(), 0)
+            repo.lock_expired.assert_awaited_once_with(now - timedelta(days=7), 50)
+            repo.remove.assert_not_awaited()
+
+        path.rmdir()
+        self.assertEqual(await cleanup.purge_expired(), 1)
+        repo.remove.assert_awaited_once_with(post)
 
     async def test_restore_keeps_remaining_photo_order_and_visibility(self) -> None:
         trash = "/api/v1/me/deleted-posts"
