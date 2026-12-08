@@ -83,9 +83,12 @@ class PhotoStorage:
             raise
         return StoredPhoto(key, IMAGE_TYPES[format_name], size)
 
-    def remove(self, keys: list[UUID]) -> None:
+    def remove(self, keys: list[UUID]) -> bool:
+        success = True
         for key in keys:
             try:
                 self.path(key).unlink(missing_ok=True)
             except OSError:
+                success = False
                 logger.warning("Photo cleanup failed | storage_key={}", key)
+        return success

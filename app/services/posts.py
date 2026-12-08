@@ -129,6 +129,18 @@ class PostsService:
             post.deleted_at = None
         return post
 
+    async def purge_expired(self, limit: int = 50) -> int:
+        cutoff = datetime.now(UTC) - RESTORE_WINDOW
+        deleted = 0
+        async with self.begin():
+            for post in await self.posts.lock_expired(cutoff, limit):
+                keys = [photo.storage_key for photo in post.photos]
+                # Keep the expired row as a retry record until all files are gone.
+                if await asyncio.to_thread(self.storage.remove, keys):
+                    await self.posts.remove(post)
+                    deleted += 1
+        return deleted
+
     async def photo(self, post_id: UUID, photo_id: UUID) -> tuple[Path, str]:
         photo = await self.posts.get_visible_photo(post_id, photo_id)
         if photo is None:

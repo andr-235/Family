@@ -38,6 +38,20 @@ class PostsRepository:
         )
         return list(rows)
 
+    async def lock_expired(self, cutoff: datetime, limit: int) -> list[Post]:
+        rows = await self.session.scalars(
+            select(Post)
+            .where(Post.deleted_at <= cutoff)
+            .options(selectinload(Post.photos))
+            .order_by(Post.deleted_at, Post.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list(rows)
+
+    async def remove(self, post: Post) -> None:
+        await self.session.delete(post)
+
     async def get_visible(self, post_id: UUID) -> Post | None:
         return await self.session.scalar(
             select(Post)
