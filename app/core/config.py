@@ -1,7 +1,11 @@
 from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, StringConstraints
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 
 class _DotEnvSettings(BaseSettings):
@@ -12,6 +16,17 @@ class _DotEnvSettings(BaseSettings):
         extra="ignore",
         hide_input_in_errors=True,
     )
+
+
+class _FileOnlySettings(_DotEnvSettings):
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        *args: object,
+        **sources: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        del args
+        return (sources["dotenv_settings"],)
 
 
 class PostgresSettings(_DotEnvSettings):
@@ -26,21 +41,25 @@ class PostgresSettings(_DotEnvSettings):
         super().__init__()
 
 
-class AuthSettings(_DotEnvSettings):
+class AuthSettings(_FileOnlySettings):
     model_config = SettingsConfigDict(env_prefix="AUTH_")
 
-    session_ttl_hours: Annotated[int, Field(ge=1)] = 24
+    session_ttl_hours: Annotated[int, Field(ge=1)]
+
+    def __init__(self) -> None:
+        super().__init__()
 
 
-class LoggingSettings(_DotEnvSettings):
+class LoggingSettings(_FileOnlySettings):
     model_config = SettingsConfigDict(env_prefix="LOG_")
 
-    level: Literal[
-        "TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"
-    ] = "INFO"
+    level: Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
+
+    def __init__(self) -> None:
+        super().__init__()
 
 
-CorsOrigin = Annotated[
+HttpOrigin = Annotated[
     str,
     StringConstraints(
         pattern=r"^https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?$",
@@ -51,4 +70,13 @@ CorsOrigin = Annotated[
 class CorsSettings(_DotEnvSettings):
     model_config = SettingsConfigDict(env_prefix="CORS_")
 
-    allowed_origins: tuple[CorsOrigin, ...] = ()
+    allowed_origins: tuple[HttpOrigin, ...] = ()
+
+
+class InvitationSettings(_FileOnlySettings):
+    model_config = SettingsConfigDict(env_prefix="INVITATION_")
+
+    public_origin: HttpOrigin
+
+    def __init__(self) -> None:
+        super().__init__()
