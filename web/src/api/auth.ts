@@ -6,6 +6,7 @@ export type Session = {
 }
 
 export type Account = {
+  id: string
   login: string
   role: 'owner' | 'member'
 }

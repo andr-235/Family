@@ -12,40 +12,8 @@
 }
 
 .login-form > .button-gradient {
-  position: relative;
   margin-block-start: 16px;
   box-shadow: none;
-}
-
-.login-form > .button-gradient::after {
-  content: '';
-  position: absolute;
-  inset: -1.5px;
-  padding: 1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(110deg, #ac65f1, #e46baf 43%, #f5ad58);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .login-form > .button-gradient:not(:disabled)::after {
-    animation: login-outline-pulse 2.8s ease-in-out infinite;
-  }
-}
-
-@keyframes login-outline-pulse {
-  0%, 100% { opacity: 0.1; }
-  50% { opacity: 0.68; }
-}
-
-@media (hover: hover) {
-  .login-form > .button-gradient:not(:disabled):hover::after {
-    animation: none;
-    opacity: 1;
-  }
 }
 
 @media (min-width: 600px) {

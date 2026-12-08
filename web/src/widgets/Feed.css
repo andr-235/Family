@@ -1,0 +1,21 @@
+.feed .page-header h1 { font-size: 2.625rem; letter-spacing: -0.035em; }
+
+.feed-post { margin-top: 16px; }
+
+.feed-post + .feed-post {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid #d5c6e833;
+}
+
+.feed-state { color: #bfb6c8; }
+.feed-caption {
+  margin: 12px 4px 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feed-state:not(:empty) { margin-top: 24px; text-align: center; }
+.feed-state p { margin: 0 0 12px; }
