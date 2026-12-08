@@ -10,13 +10,15 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from sqlalchemy import delete, update
+from sqlalchemy import update
 
 from app.cli import create_owner
 from app.console.accounts import run_accounts_cli
 from app.core.utils.tokens import hash_token
 from app.models.post import Post
 from app.models.session import LoginSession
+from app.repositories.posts import PostsRepository
+from app.services.posts import PostsService
 from main import app
 from tests.http_helpers import png, request
 
@@ -285,9 +287,29 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         self.assertEqual((status, deleted_posts), (200, {"items": []}))
         await self._status(410, "POST", restore, bearer=owner)
         await self._status(404, "POST", restore, bearer=member)
-        async with app.state.session_factory() as session, session.begin():
-            await session.execute(delete(Post).where(Post.id == post_id))
+        storage = app.state.photo_storage
+        (expired_file,) = list(storage.root.iterdir())
+        status, _, recent = await request(
+            app,
+            "POST",
+            POSTS,
+            bearer=member,
+            form=[("photos", png("green"))],
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(recent, dict)
+        recent_url = f"{POSTS}/{recent['id']}"
+        await self._status(204, "DELETE", recent_url, bearer=member)
+
+        async with app.state.session_factory() as session:
+            service = PostsService(PostsRepository(session), storage, session.begin)
+            self.assertEqual(await service.purge_expired(), 1)
+            self.assertEqual(await service.purge_expired(), 0)
+        self.assertFalse(expired_file.exists())
+        self.assertEqual(len(list(storage.root.iterdir())), 1)
         await self._status(404, "POST", restore, bearer=owner)
+        await self._status(200, "POST", f"{recent_url}/restore", bearer=member)
+        await self._status(200, "GET", recent["photos"][0]["url"], bearer=owner)
 
     async def _status(self, expected: int, method: str, path: str, **kwargs) -> None:
         status, _, _ = await request(app, method, path, **kwargs)
