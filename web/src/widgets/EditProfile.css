@@ -1,0 +1,13 @@
+.profile-identity { display: flex; align-items: flex-start; gap: 12px; }
+.profile-identity .post-avatar, .profile-avatar-edit .post-avatar { flex-basis: 52px; width: 52px; height: 52px; }
+
+.profile-editor form, .profile-avatar-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.profile-avatar-edit { margin: 16px 0; }
+.profile-editor label { display: grid; gap: 6px; min-width: 0; }
+.profile-editor label input {
+  width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
+  color: var(--ink); background: #232032; border: 1px solid #e6d9fc50;
+  border-radius: 12px; font: inherit;
+}
+.profile-avatar-edit > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-editor button:disabled { opacity: .55; }

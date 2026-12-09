@@ -4,14 +4,15 @@ import { HttpError } from '../api/client'
 import { createComment, deleteComment, getPostComments, markCommentsRead, updateComment } from '../api/posts'
 import type { PostComment } from '../api/posts'
 
-export function usePostComments(token: string, postId: string, unreadId: string | null) {
-  const [open, setOpen] = useState(false)
+export function usePostComments(token: string, postId: string, unreadId: string | null, initiallyOpen = false) {
+  const [open, setOpen] = useState(initiallyOpen)
   const [seenId, setSeenId] = useState<string | null>(null)
   const unread = Boolean(unreadId && seenId !== unreadId)
   const [items, setItems] = useState<PostComment[] | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [draft, setDraft] = useState('')
+  const [replyToId, setReplyToId] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
@@ -77,12 +78,13 @@ export function usePostComments(token: string, postId: string, unreadId: string 
 
   async function publish() {
     const text = draft.trim()
-    if (!text) return
+    if (!text || (replyToId && !items?.some((item) => item.id === replyToId))) return
     await mutate(async (signal) => {
-      const comment = await createComment(token, postId, text, signal)
+      const comment = await createComment(token, postId, text, signal, replyToId)
       if (signal.aborted) return
       setItems((current) => [...(current ?? []), comment])
       setDraft('')
+      setReplyToId(null)
     }, 'Не удалось отправить комментарий.')
   }
 
@@ -105,5 +107,5 @@ export function usePostComments(token: string, postId: string, unreadId: string 
     }, 'Не удалось удалить комментарий.')
   }
 
-  return { open, items, error, draft, setDraft, busy, editing, setEditing, saveEdit, toggle, retry, publish, remove, unread }
+  return { open, items, error, draft, setDraft, busy, editing, setEditing, replyToId, setReplyToId, saveEdit, toggle, retry, publish, remove, unread }
 }

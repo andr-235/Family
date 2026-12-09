@@ -72,3 +72,27 @@
 }
 
 .post-comment-send { min-width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+
+.post-comment-reply {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  border-radius: 10px;
+  background: #d5c6e80d;
+  padding-inline-start: 10px;
+}
+
+.post-comment-reference {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 3px;
+  color: #bfb6c8;
+  font-size: .8rem;
+}
+
+.post-comment-reference svg { flex: none; }
+.post-comment-reference span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

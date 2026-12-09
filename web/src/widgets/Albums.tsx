@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Account } from '../api/auth'
 import type { Album } from '../api/albums'
 import { Button } from '../components/Button'
+import { ZipDownloadButton } from '../components/ZipDownloadButton'
 import { PageHeader } from '../components/PageHeader'
 import { useAlbumPosts, useAlbums } from '../hooks/useAlbums'
 import { usePostPhoto } from '../hooks/usePostPhoto'
@@ -28,6 +29,7 @@ function AlbumPosts({ token, account, album, onBack, initialAlbumId, saving, onR
     <main>
       <PageHeader title={album.name} leading={<Back onBack={onBack} label={initialAlbumId ? 'Назад в ленту' : 'Назад к альбомам'} />} />
       <div className="album-tools">
+        <ZipDownloadButton token={token} albumId={album.id} />
         <Button variant="plain" className="family-profile-link" onClick={() => setAction('add')}>
           <Plus size={16} aria-hidden="true" /> Добавить записи
         </Button>
