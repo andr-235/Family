@@ -1,6 +1,6 @@
-import json
 from io import BytesIO
 
+from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
 
@@ -12,66 +12,47 @@ async def request(
     payload=None,
     raw_body: bytes | None = None,
     bearer: str | None = None,
-    form=None,
+    form: list[tuple[str, str | bytes]] | None = None,
     extra_headers: tuple[tuple[bytes, bytes], ...] = (),
 ):
-    path, _, query = path.partition("?")
-    body = json.dumps(payload).encode() if payload is not None else b""
-    headers = [(b"content-type", b"application/json")] if body else []
-    if raw_body is not None:
-        body = raw_body
-        headers = [(b"content-type", b"application/octet-stream")]
-    if form is not None:
-        body = multipart_body(form)
-        headers.append((b"content-type", b"multipart/form-data; boundary=family-test"))
+    headers = list(extra_headers)
     if bearer is not None:
         headers.append((b"authorization", b"Bearer " + bearer.encode()))
+    if raw_body is not None:
+        headers.append((b"content-type", b"application/octet-stream"))
 
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    messages = []
-
-    async def send(message):
-        messages.append(message)
-
-    await app(
-        {
-            "type": "http",
-            "asgi": {"version": "3.0", "spec_version": "2.4"},
-            "http_version": "1.1",
-            "method": method,
-            "scheme": "http",
-            "path": path,
-            "raw_path": path.encode(),
-            "root_path": "",
-            "query_string": query.encode(),
-            "headers": headers + list(extra_headers),
-            "server": ("localhost", 8000),
-            "client": ("127.0.0.1", 1),
-        },
-        receive,
-        send,
+    # One ordered list preserves duplicate names and interleaved field/file parts.
+    files = (
+        [
+            (
+                name,
+                ("fake.txt", value, "text/plain")
+                if isinstance(value, bytes)
+                else (None, value),
+            )
+            for name, value in form
+        ]
+        if form is not None
+        else None
     )
-    start = messages[0]
-    content = b"".join(m.get("body", b"") for m in messages[1:])
-    headers = dict(start["headers"])
-    if headers.get(b"content-type", b"").startswith(b"application/json"):
-        content = json.loads(content)
-    return start["status"], headers, content if content else None
 
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("127.0.0.1", 1)),
+        base_url="http://localhost:8000",
+    ) as client:
+        response = await client.request(
+            method,
+            path,
+            headers=headers,
+            json=payload,
+            content=raw_body,
+            files=files,
+        )
 
-def multipart_body(parts: list[tuple[str, str | bytes]]) -> bytes:
-    chunks = []
-    for name, value in parts:
-        chunks.append(b"--family-test\r\n")
-        chunks.append(f'Content-Disposition: form-data; name="{name}"'.encode())
-        if isinstance(value, bytes):
-            chunks.append(b'; filename="fake.txt"\r\nContent-Type: text/plain')
-        chunks.append(b"\r\n\r\n")
-        chunks.extend([value.encode() if isinstance(value, str) else value, b"\r\n"])
-    chunks.append(b"--family-test--\r\n")
-    return b"".join(chunks)
+    content = response.content or None
+    if response.headers.get("content-type", "").startswith("application/json"):
+        content = response.json()
+    return response.status_code, dict(response.headers.raw), content
 
 
 def png(color: str = "red") -> bytes:

@@ -118,7 +118,7 @@ jobs:
           enable-cache: true
 
       - name: Sync locked dependencies
-        run: uv sync --locked --no-dev
+        run: uv sync --locked
 
       - name: Apply migrations for service tests
         run: uv run --no-sync alembic upgrade head

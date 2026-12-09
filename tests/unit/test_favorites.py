@@ -104,7 +104,7 @@ class FavoritesApiTest(IsolatedAsyncioTestCase):
             (await self.call("GET", state))[2],
             [str(self.post.id), str(self.owner_post.id)],
         )
-        self.assertIsNone((await self.call("GET", state, bearer="member"))[2])
+        self.assertEqual((await self.call("GET", state, bearer="member"))[2], [])
         self.assertEqual(
             (await self.call("GET", bearer="member"))[2],
             {"items": [], "limit": 20, "offset": 0},
@@ -125,7 +125,7 @@ class FavoritesApiTest(IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("PUT", target))[0], 204)
         self.post.deleted_at = datetime.now(UTC)
         self.assertEqual((await self.call("PUT", target))[0], 404)
-        self.assertIsNone((await self.call("GET", state))[2])
+        self.assertEqual((await self.call("GET", state))[2], [])
         self.assertEqual(
             (await self.call("GET"))[2], {"items": [], "limit": 20, "offset": 0}
         )
