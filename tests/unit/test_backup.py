@@ -12,6 +12,7 @@ from scripts.family_backup import (
     BackupError,
     check_media,
     hashes,
+    require_originals,
     restore,
     verify_backup,
 )
@@ -61,6 +62,14 @@ class BackupGuardsTest(TestCase):
                 self.write_tar(extra=invalid)
                 with self.assertRaises(BackupError):
                     check_media(self.tar_path)
+
+    def test_visible_original_requires_exact_size(self) -> None:
+        key = self.name.removeprefix("photos/")
+        with patch("scripts.family_backup.docker", return_value=f"{key}|3"):
+            require_originals("fixture-db", {self.name: 3})
+            for media in ({}, {self.name: 2}):
+                with self.subTest(media=media), self.assertRaises(BackupError):
+                    require_originals("fixture-db", media)
 
     def test_never_touches_docker_for_invalid_or_missing_copy(self) -> None:
         self.write_tar()

@@ -23,9 +23,11 @@ NO_CLIENTS = (
     "AND backend_type='client backend' AND pid<>pg_backend_pid()"
 )
 ORIGINALS = (
-    "SELECT replace(storage_key::text, '-', ''), size_bytes FROM post_photos "
+    "SELECT replace(photo.storage_key::text, '-', ''), photo.size_bytes "
+    "FROM post_photos AS photo JOIN posts ON posts.id = photo.post_id "
+    "WHERE posts.deleted_at IS NULL "
     "UNION ALL SELECT replace(video_key::text, '-', ''), video_size_bytes "
-    "FROM posts WHERE video_key IS NOT NULL"
+    "FROM posts WHERE video_key IS NOT NULL AND deleted_at IS NULL"
 )
 
 

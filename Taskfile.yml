@@ -23,8 +23,9 @@ tasks:
 
   api:run:
     desc: Запустить FastAPI локально с автообновлением
+    dotenv: ['.env']
     cmds:
-      - uv run --locked uvicorn main:app --reload --no-access-log
+      - uv run --locked uvicorn main:app --host 127.0.0.1 --port "${API_PORT:-8000}" --reload --no-access-log
 
 
   api:docker:up:
