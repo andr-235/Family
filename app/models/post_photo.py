@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -29,3 +29,4 @@ class PostPhoto(Base):
     position: Mapped[int]
     content_type: Mapped[str] = mapped_column(Text)
     size_bytes: Mapped[int]
+    sha256: Mapped[str | None] = mapped_column(String(64))

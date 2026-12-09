@@ -42,6 +42,26 @@ class PostsService:
     ) -> list[Post]:
         return await self.posts.list_visible(limit, offset, pin_first=pin_first)
 
+    async def archive(
+        self, limit: int, offset: int
+    ) -> tuple[list[Post], dict[UUID, str]]:
+        async with self.begin():
+            posts = await self.posts.list_archive(limit, offset)
+            missing = {
+                photo.id: photo.storage_key
+                for post in posts
+                for photo in post.photos
+                if photo.sha256 is None
+            }
+            digests = (
+                await asyncio.to_thread(self.storage.fingerprints, missing)
+                if missing
+                else {}
+            )
+            if digests:
+                await self.posts.save_photo_digests(digests)
+        return posts, digests
+
     async def unread_comments(
         self, posts: list[Post], reader_id: UUID
     ) -> dict[UUID, UUID]:
@@ -236,6 +256,7 @@ def _new_photo(photo: StoredPhoto, position: int) -> PostPhoto:
         position=position,
         content_type=photo.content_type,
         size_bytes=photo.size_bytes,
+        sha256=photo.sha256,
     )
 
 

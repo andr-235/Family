@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Date, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -34,6 +34,31 @@ class PostsRepository:
             .offset(offset)
         )
         return list(rows)
+
+    async def list_archive(self, limit: int, offset: int) -> list[Post]:
+        if offset > 2**63 - 1:
+            return []
+        day = func.coalesce(
+            Post.event_date, cast(func.timezone("UTC", Post.created_at), Date)
+        )
+        rows = await self.session.scalars(
+            select(Post)
+            .where(Post.deleted_at.is_(None), Post.photos.any())
+            .options(selectinload(Post.photos))
+            .order_by(day.desc(), Post.created_at.desc(), Post.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(rows)
+
+    async def save_photo_digests(self, digests: dict[UUID, str]) -> None:
+        for photo_id, digest in sorted(digests.items()):
+            await self.session.execute(
+                update(PostPhoto)
+                .where(PostPhoto.id == photo_id, PostPhoto.sha256.is_(None))
+                .values(sha256=digest)
+                .execution_options(synchronize_session=False)
+            )
 
     async def lock_feed_pin(self) -> None:
         # Serialize changes to the single shared pin before locking any post.

@@ -23,6 +23,7 @@ class PhotoResponse(BaseModel):
     id: UUID
     position: int
     url: str
+    sha256: str | None = None
 
 
 class PostResponse(BaseModel):

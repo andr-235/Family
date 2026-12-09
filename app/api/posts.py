@@ -29,12 +29,20 @@ async def list_posts(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
     pin_first: bool = False,
+    archive: bool = False,
 ) -> FeedResponse:
-    posts = await service.list(limit, offset, pin_first=pin_first)
-    unread = await service.unread_comments(posts, account.id)
+    if archive:
+        posts, digests = await service.archive(limit, offset)
+        unread = {}
+    else:
+        posts = await service.list(limit, offset, pin_first=pin_first)
+        digests = {}
+        unread = await service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
-        items=[_post_response(post, unread.get(post.id)) for post in posts],
+        items=[
+            _post_response(post, unread.get(post.id), digests=digests) for post in posts
+        ],
         limit=limit,
         offset=offset,
     )
@@ -225,7 +233,12 @@ def _chunks(file: BinaryIO) -> Iterator[bytes]:
             yield chunk
 
 
-def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostResponse:
+def _post_response(
+    post: Post,
+    unread_comment_id: UUID | None = None,
+    *,
+    digests: dict[UUID, str] | None = None,
+) -> PostResponse:
     return PostResponse(
         id=post.id,
         author_id=post.author_id,
@@ -242,6 +255,7 @@ def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostRes
             PhotoResponse(
                 id=photo.id,
                 position=photo.position,
+                sha256=digests.get(photo.id, photo.sha256) if digests else photo.sha256,
                 url=f"/api/v1/posts/{post.id}/photos/{photo.id}",
             )
             for photo in post.photos

@@ -1,6 +1,6 @@
 import { api, bearerHeaders } from './client'
 
-export type Photo = { id: string; position: number; url: string }
+export type Photo = { id: string; position: number; url: string; sha256: string | null }
 export type Post = {
   id: string
   author_id: string
@@ -32,9 +32,9 @@ function postPath(postId: string) {
   return `/posts/${postId}`
 }
 
-export async function getPosts(token: string, offset: number, signal: AbortSignal, pinFirst = false) {
+export async function getPosts(token: string, offset: number, signal: AbortSignal, { pinFirst = false, archive = false } = {}) {
   const { data } = await api.get<FeedPage>('/posts', {
-    params: { limit: 20, offset, pin_first: pinFirst || undefined },
+    params: { limit: 20, offset, pin_first: pinFirst || undefined, archive: archive || undefined },
     headers: bearerHeaders(token),
     signal,
   })
