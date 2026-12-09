@@ -27,8 +27,9 @@ async def list_posts(
     response: Response,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    pin_first: bool = False,
 ) -> FeedResponse:
-    posts = await service.list(limit, offset)
+    posts = await service.list(limit, offset, pin_first=pin_first)
     unread = await service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
@@ -104,6 +105,22 @@ async def remove_heart(
     return Response(status_code=204, headers=PRIVATE_NO_STORE)
 
 
+@router.put("/{post_id}/pin", status_code=204)
+async def pin_post(
+    post_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    await service.set_pin(post_id, enabled=True)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
+
+
+@router.delete("/{post_id}/pin", status_code=204)
+async def unpin_post(
+    post_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    await service.set_pin(post_id, enabled=False)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
+
+
 @router.delete("/{post_id}", status_code=204)
 async def delete_post(
     post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
@@ -176,6 +193,7 @@ def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostRes
         if post.updated_at is not None
         else None,
         hearted=post.hearted_by is not None,
+        pinned=post.pinned is True,
         unread_comment_id=unread_comment_id,
         photos=[
             PhotoResponse(

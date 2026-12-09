@@ -270,6 +270,7 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         self.assertEqual(
             (status, feed), (200, {"items": [edited], "limit": 1, "offset": 1})
         )
+        await self._check_pin(post_url, owner, member)
         status, _, body = await request(app, "DELETE", post_url, bearer=owner)
         self.assertEqual((status, body), (204, None))
         for token in (owner, member):
@@ -287,7 +288,41 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         assert isinstance(remaining, dict)
         self.assertEqual([post["text"] for post in remaining["items"]], ["by member"])
+        await self._status(404, "PUT", f"{post_url}/pin", bearer=member)
         await self._check_restore(owner, member, edited, first["url"], comments)
+
+    async def _check_pin(self, first_url: str, owner: str, member: str) -> None:
+        async def feed(token: str, query: str = "") -> list[dict]:
+            status, _, data = await request(app, "GET", POSTS + query, bearer=token)
+            self.assertEqual(status, 200)
+            assert isinstance(data, dict)
+            return data["items"]
+
+        first_id = first_url.rsplit("/", 1)[-1]
+        second_id = (await feed(owner))[0]["id"]
+        second_url = f"{POSTS}/{second_id}/pin"
+        await self._status(401, "PUT", f"{first_url}/pin")
+        await self._status(204, "PUT", f"{first_url}/pin", bearer=member)
+        for token in (owner, member):
+            items = await feed(token, "?pin_first=true&limit=1")
+            self.assertEqual(
+                [(item["id"], item["pinned"]) for item in items], [(first_id, True)]
+            )
+            self.assertEqual(
+                (await feed(token, "?pin_first=true&limit=1&offset=1"))[0]["id"],
+                second_id,
+            )
+            self.assertEqual((await feed(token))[0]["id"], second_id)
+
+        await self._status(204, "PUT", second_url, bearer=owner)
+        self.assertEqual(
+            [item["id"] for item in await feed(member) if item["pinned"]], [second_id]
+        )
+        await self._status(204, "DELETE", f"{first_url}/pin", bearer=member)
+        self.assertTrue((await feed(member))[0]["pinned"])
+        await self._status(204, "DELETE", second_url, bearer=member)
+        self.assertFalse(any(item["pinned"] for item in await feed(owner)))
+        await self._status(204, "PUT", f"{first_url}/pin", bearer=owner)
 
     async def _check_comments(self, post_url: str, owner: str, member: str) -> list:
         url = f"{post_url}/comments"

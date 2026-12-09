@@ -1,11 +1,18 @@
-import { Ellipsis, Pencil, Trash2 } from 'lucide-react'
+import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from './Button'
 import './PostActions.css'
 
-type Props = { busy: boolean; deleting: boolean; onEdit: () => void; onDelete: () => void }
+type Props = {
+  busy: boolean
+  deleting: boolean
+  pinned: boolean
+  onPin: () => void
+  onEdit?: () => void
+  onDelete?: () => void
+}
 
-export function PostActions({ busy, deleting, onEdit, onDelete }: Props) {
+export function PostActions({ busy, deleting, pinned, onPin, onEdit, onDelete }: Props) {
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -21,7 +28,7 @@ export function PostActions({ busy, deleting, onEdit, onDelete }: Props) {
     panel.close()
     // Дождаться закрытия, пока быстрый ответ API не убрал карточку вместе с диалогом.
     await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished))
-    if (panel.isConnected) onDelete()
+    if (panel.isConnected) onDelete?.()
   }
 
   return (
@@ -40,12 +47,20 @@ export function PostActions({ busy, deleting, onEdit, onDelete }: Props) {
           <Ellipsis size={22} aria-hidden="true" />
         </summary>
         <div className="post-actions-menu">
-          <Button variant="plain" disabled={busy} onClick={onEdit}>
+          <Button variant="plain" disabled={busy} onClick={() => {
+            if (menu.current) menu.current.open = false
+            trigger.current?.focus()
+            onPin()
+          }}>
+            {pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />}
+            {pinned ? 'Открепить' : 'Закрепить'}
+          </Button>
+          {onEdit && <Button variant="plain" disabled={busy} onClick={onEdit}>
             <Pencil size={17} aria-hidden="true" /> Редактировать
-          </Button>
-          <Button variant="plain" disabled={busy} onClick={askToDelete}>
+          </Button>}
+          {onDelete && <Button variant="plain" disabled={busy} onClick={askToDelete}>
             <Trash2 size={17} aria-hidden="true" /> Удалить
-          </Button>
+          </Button>}
         </div>
       </details>
       <dialog ref={dialog} className="post-delete-dialog" aria-label="Удалить запись?"

@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,18 +17,34 @@ class PostsRepository:
     def add(self, post: Post) -> None:
         self.session.add(post)
 
-    async def list_visible(self, limit: int, offset: int) -> list[Post]:
+    async def list_visible(
+        self, limit: int, offset: int, *, pin_first: bool = False
+    ) -> list[Post]:
         if offset > 2**63 - 1:
             return []
+        order = (Post.created_at.desc(), Post.id.desc())
+        if pin_first:
+            order = (Post.pinned.desc(), *order)
         rows = await self.session.scalars(
             select(Post)
             .where(Post.deleted_at.is_(None))
             .options(selectinload(Post.photos))
-            .order_by(Post.created_at.desc(), Post.id.desc())
+            .order_by(*order)
             .limit(limit)
             .offset(offset)
         )
         return list(rows)
+
+    async def lock_feed_pin(self) -> None:
+        # Serialize changes to the single shared pin before locking any post.
+        await self.session.execute(select(func.pg_advisory_xact_lock(460971, 1)))
+
+    async def clear_other_pin(self, post_id: UUID) -> None:
+        await self.session.execute(
+            update(Post)
+            .where(Post.pinned.is_(True), Post.id != post_id)
+            .values(pinned=False)
+        )
 
     async def unread_comments(
         self, post_ids: list[UUID], reader_id: UUID

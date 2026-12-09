@@ -32,6 +32,7 @@ class PostResponse(BaseModel):
     updated_at: AwareDatetime | None
     photos: list[PhotoResponse]
     hearted: bool
+    pinned: bool
     unread_comment_id: UUID | None = None
 
 

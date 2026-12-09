@@ -27,10 +27,25 @@ class MemoryPosts:
     def add(self, post: Post) -> None:
         self.posts[post.id] = post
 
-    async def list_visible(self, limit, offset):
+    async def list_visible(self, limit, offset, *, pin_first=False):
         posts = [post for post in self.posts.values() if post.deleted_at is None]
-        posts.sort(key=lambda post: (post.created_at, post.id), reverse=True)
+        posts.sort(
+            key=lambda post: (
+                pin_first and bool(post.pinned),
+                post.created_at,
+                post.id,
+            ),
+            reverse=True,
+        )
         return posts[offset : offset + limit]
+
+    async def lock_feed_pin(self):
+        pass
+
+    async def clear_other_pin(self, post_id):
+        for post in self.posts.values():
+            if post.id != post_id:
+                post.pinned = False
 
     async def unread_comments(self, post_ids, reader_id):
         return {}
@@ -86,6 +101,29 @@ class PostsApiTest(IsolatedAsyncioTestCase):
 
     async def call(self, method, path=POSTS, *, bearer: str | None = "owner", **kwargs):
         return await request(app, method, path, bearer=bearer, **kwargs)
+
+    async def test_pin_is_shared_but_only_prioritised_in_feed(self) -> None:
+        _, _, first = await self.call("POST", form=[("text", "older")])
+        _, _, second = await self.call(
+            "POST", bearer="member", form=[("text", "newer")]
+        )
+        assert isinstance(first, dict) and isinstance(second, dict)
+        path = f"{POSTS}/{first['id']}"
+        pin = f"{path}/pin"
+        self.assertEqual((await self.call("PUT", pin, bearer=None))[0], 401)
+        self.assertEqual((await self.call("PUT", pin, bearer="member"))[0], 204)
+        _, _, feed = await self.call("GET", f"{POSTS}?pin_first=true&limit=1")
+        self.assertEqual(
+            feed, {"items": [{**first, "pinned": True}], "limit": 1, "offset": 0}
+        )
+        _, _, archive = await self.call("GET", f"{POSTS}?limit=1")
+        self.assertEqual(archive, {"items": [second], "limit": 1, "offset": 0})
+        self.assertEqual((await self.call("DELETE", path))[0], 204)
+        self.assertEqual((await self.call("PUT", pin))[0], 404)
+        status, _, restored = await self.call("POST", f"{path}/restore")
+        self.assertEqual(status, 200)
+        assert isinstance(restored, dict)
+        self.assertFalse(restored["pinned"])
 
     async def test_cleanup_retries_failed_file_deletion(self) -> None:
         key = uuid4()
@@ -271,6 +309,7 @@ class PostsApiTest(IsolatedAsyncioTestCase):
                 "photos",
                 "hearted",
                 "unread_comment_id",
+                "pinned",
             },
         )
         url = POSTS + "/" + post["id"]
