@@ -5,7 +5,10 @@ const id = {
   member: '22222222-2222-4222-8222-222222222222',
 }
 const names = { owner: 'Светлана', member: 'Николай' }
-const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z', 'base64')
+const jpeg = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z',
+  'base64',
+)
 const expires = '2099-12-09T14:35:00Z'
 const invitationExpires = new Date(Date.now() + 3_600_000).toISOString()
 
@@ -14,7 +17,9 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
   let avatarRequests = 0
   let displayName = names[role]
   let releaseProfiles: () => void = () => {}
-  const allowProfiles = new Promise<void>((resolve) => { releaseProfiles = resolve })
+  const allowProfiles = new Promise<void>((resolve) => {
+    releaseProfiles = resolve
+  })
   await page.setViewportSize({ width: 320, height: 720 })
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -29,17 +34,25 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
     const url = new URL(route.request().url())
     const path = url.pathname
     if (path === '/api/v1/auth/login') {
-      return route.fulfill({ json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires } })
+      return route.fulfill({
+        json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires },
+      })
     }
     if (path === '/api/v1/me') {
-      return route.fulfill({ json: { id: id[role], login: `test-${role}`, role, created_at: expires } })
+      return route.fulfill({
+        json: { id: id[role], login: `test-${role}`, role, created_at: expires },
+      })
     }
     if (path === '/api/v1/profiles') {
       await allowProfiles
       const roles = joined ? (['owner', 'member'] as const) : (['owner'] as const)
-      return route.fulfill({ json: roles.map((item) => ({
-        id: id[item], display_name: item === role ? displayName : names[item], avatar_revision: id[item],
-      })) })
+      return route.fulfill({
+        json: roles.map((item) => ({
+          id: id[item],
+          display_name: item === role ? displayName : names[item],
+          avatar_revision: id[item],
+        })),
+      })
     }
     if (path === '/api/v1/me/profile' && route.request().method() === 'PATCH') {
       displayName = route.request().postDataJSON().display_name
@@ -54,15 +67,23 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
     }
     if (path === '/api/v1/me/storage/usage') {
       storageRequests++
-      return route.fulfill({ json: {
-        total_bytes: 175 * 1024 ** 2, photos_bytes: 175 * 1024 ** 2,
-        videos_bytes: 0, pending_cleanup_bytes: 0,
-      } })
+      return route.fulfill({
+        json: {
+          total_bytes: 175 * 1024 ** 2,
+          photos_bytes: 175 * 1024 ** 2,
+          videos_bytes: 0,
+          pending_cleanup_bytes: 0,
+        },
+      })
     }
     if (path === '/api/v1/invitations' && role === 'owner' && !joined) {
-      return route.fulfill({ status: 201, json: {
-        invite_url: url.origin + '/invite#token=fixture-only', expires_at: invitationExpires,
-      } })
+      return route.fulfill({
+        status: 201,
+        json: {
+          invite_url: url.origin + '/invite#token=fixture-only',
+          expires_at: invitationExpires,
+        },
+      })
     }
     return route.fulfill({ status: 404, json: { detail: 'Mock route unavailable' } })
   })
@@ -74,7 +95,9 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
   return { releaseProfiles, requestCount: () => storageRequests, avatarCount: () => avatarRequests }
 }
 
-test('profile waits for member status and shows a compact invitation to its owner', async ({ page }) => {
+test('profile waits for member status and shows a compact invitation to its owner', async ({
+  page,
+}) => {
   await page.clock.install()
   const { releaseProfiles, requestCount } = await openProfile(page, 'owner', false)
   const invite = page.getByRole('button', { name: 'Пригласить', exact: true })
@@ -106,11 +129,14 @@ for (const role of ['owner', 'member'] as const) {
     const { releaseProfiles } = await openProfile(page, role, true)
     releaseProfiles()
     const family = page.getByRole('region', { name: 'Семья', exact: true })
-    await expect(family.getByText(names[role === 'owner' ? 'member' : 'owner'], { exact: true })).toBeVisible()
+    await expect(
+      family.getByText(names[role === 'owner' ? 'member' : 'owner'], { exact: true }),
+    ).toBeVisible()
     await expect(family.locator('img')).toHaveJSProperty('naturalWidth', 4)
     await expect(page.getByRole('button', { name: 'Пригласить', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Экспорт семьи', exact: true }))
-      .toHaveCount(role === 'owner' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Экспорт семьи', exact: true })).toHaveCount(
+      role === 'owner' ? 1 : 0,
+    )
   })
 }
 

@@ -6,18 +6,28 @@ import { useFileDownload } from './useFileDownload'
 export function useZipDownload() {
   const { download, downloading } = useFileDownload()
 
-  function downloadZip(load: (signal: AbortSignal) => Promise<Blob>, filename: string, notFound?: string) {
+  function downloadZip(
+    load: (signal: AbortSignal) => Promise<Blob>,
+    filename: string,
+    notFound?: string,
+  ) {
     return download(load, filename, (error) => {
       const status = error instanceof HttpError ? error.status : undefined
-      return status === 413 ? 'Слишком много записей или файлов для одного ZIP.'
-        : status === 429 ? 'Другой архив ещё скачивается. Попробуй чуть позже.'
-        : status === 404 && notFound ? notFound
-        : 'Не удалось скачать ZIP.'
+      return status === 413
+        ? 'Слишком много записей или файлов для одного ZIP.'
+        : status === 429
+          ? 'Другой архив ещё скачивается. Попробуй чуть позже.'
+          : status === 404 && notFound
+            ? notFound
+            : 'Не удалось скачать ZIP.'
     })
   }
 
   function downloadPost(token: string, postId: string) {
-    return downloadZip((signal) => getPhotoZip(token, { post_id: postId }, signal), `family-${postId}.zip`)
+    return downloadZip(
+      (signal) => getPhotoZip(token, { post_id: postId }, signal),
+      `family-${postId}.zip`,
+    )
   }
 
   function downloadAlbum(token: string, albumId: string) {

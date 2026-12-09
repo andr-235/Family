@@ -6,25 +6,47 @@ const expires = '2099-12-09T14:35:00Z'
 function post(number: number, text: string) {
   return {
     id: `33333333-3333-4333-8333-${String(number).padStart(12, '0')}`,
-    author_id: accountId, created_at: `2026-12-${String(number).padStart(2, '0')}T10:00:00Z`,
-    event_date: null, text, attachments: [], pinned: false, like: null, unread_comment_id: null as string | null, is_favorite: false, is_new: false,
+    author_id: accountId,
+    created_at: `2026-12-${String(number).padStart(2, '0')}T10:00:00Z`,
+    event_date: null,
+    text,
+    attachments: [],
+    pinned: false,
+    like: null,
+    unread_comment_id: null as string | null,
+    is_favorite: false,
+    is_new: false,
   }
 }
 
-async function setup(page: Page, captions = false, foreignPost = false, unread = false, unreadComment: string | null = null) {
+async function setup(
+  page: Page,
+  captions = false,
+  foreignPost = false,
+  unread = false,
+  unreadComment: string | null = null,
+) {
   const first = post(8, 'Первый пост')
   if (foreignPost) first.author_id = '22222222-2222-4222-8222-222222222222'
   first.is_new = unread
   first.unread_comment_id = unreadComment
   const second = post(7, 'Старый пост')
   const fresh = post(9, 'Новый пост')
-  let current = captions ? [
-    { ...first, event_date: '2025-08-13', text: 'Утром поехали за город. '.repeat(15) + 'Конец длинной подписи.' },
-    { ...second, text: 'Короткая подпись' },
-  ] : [first]
+  let current = captions
+    ? [
+        {
+          ...first,
+          event_date: '2025-08-13',
+          text: 'Утром поехали за город. '.repeat(15) + 'Конец длинной подписи.',
+        },
+        { ...second, text: 'Короткая подпись' },
+      ]
+    : [first]
   let oldestFailed = true
   let hold: () => void = () => {}
-  const initial = new Promise<void>((resolve) => { hold = resolve })
+  const initial = new Promise<void>((resolve) => {
+    hold = resolve
+  })
   const requests: (string | null)[] = []
   const likeActions: string[] = []
   const favoriteActions: boolean[] = []
@@ -36,9 +58,13 @@ async function setup(page: Page, captions = false, foreignPost = false, unread =
     const method = route.request().method()
     switch (url.pathname) {
       case '/api/v1/auth/login':
-        return route.fulfill({ json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires } })
+        return route.fulfill({
+          json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires },
+        })
       case '/api/v1/me':
-        return route.fulfill({ json: { id: accountId, login: 'owner', role: 'owner', created_at: expires } })
+        return route.fulfill({
+          json: { id: accountId, login: 'owner', role: 'owner', created_at: expires },
+        })
       case '/api/v1/profiles':
         return route.fulfill({ json: [] })
       case '/api/v1/me/posts-seen':
@@ -55,8 +81,13 @@ async function setup(page: Page, captions = false, foreignPost = false, unread =
           expect(url.searchParams.has('pagination')).toBe(false)
           const offset = url.searchParams.get('offset')
           memoriesRequests.push({ day, offset })
-          const memory = { ...second, text: offset ? 'Более раннее воспоминание' : 'Запись за этот день' }
-          return route.fulfill({ json: { items: [memory], limit: 20, next_offset: offset ? null : 37 } })
+          const memory = {
+            ...second,
+            text: offset ? 'Более раннее воспоминание' : 'Запись за этот день',
+          }
+          return route.fulfill({
+            json: { items: [memory], limit: 20, next_offset: offset ? null : 37 },
+          })
         }
         expect(url.searchParams.get('pagination')).toBe('cursor')
         expect(url.searchParams.has('offset')).toBe(false)
@@ -71,7 +102,9 @@ async function setup(page: Page, captions = false, foreignPost = false, unread =
           return route.fulfill({ json: { items: [second], limit: 20, next_cursor: null } })
         }
         await initial
-        return route.fulfill({ json: { items: current, limit: 20, next_cursor: current.length ? 'older' : null } })
+        return route.fulfill({
+          json: { items: current, limit: 20, next_cursor: current.length ? 'older' : null },
+        })
       }
       case `/api/v1/me/favorites/${first.id}`: {
         expect(method).toBe('PUT')
@@ -97,10 +130,22 @@ async function setup(page: Page, captions = false, foreignPost = false, unread =
   await page.getByLabel('Логин', { exact: true }).fill('owner')
   await page.getByLabel('Пароль', { exact: true }).fill('fixture-only-password')
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
-  return { hold, requests, likeActions, favoriteActions, memoriesRequests, seenActions, publish: () => { current = [fresh, ...current] } }
+  return {
+    hold,
+    requests,
+    likeActions,
+    favoriteActions,
+    memoriesRequests,
+    seenActions,
+    publish: () => {
+      current = [fresh, ...current]
+    },
+  }
 }
 
-test('new posts wait behind a button and older pages retry without hiding existing posts', async ({ page }) => {
+test('new posts wait behind a button and older pages retry without hiding existing posts', async ({
+  page,
+}) => {
   const { hold, requests, publish } = await setup(page)
   await expect(page.getByRole('status', { name: 'Загружаем записи…' })).toBeVisible()
   hold()
@@ -131,7 +176,10 @@ test('confirmed deletion removes the post without offering undo', async ({ page 
   await expect(caption).toBeVisible()
   await page.getByLabel('Действия с записью').click()
   await page.getByRole('button', { name: 'Удалить', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Удалить запись?' }).getByRole('button', { name: 'Удалить запись' }).click()
+  await page
+    .getByRole('dialog', { name: 'Удалить запись?' })
+    .getByRole('button', { name: 'Удалить запись' })
+    .click()
   await expect(caption).toHaveCount(0)
   await expect(page.getByText('Запись удалена.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Отменить', exact: true })).toHaveCount(0)
@@ -155,7 +203,6 @@ test('short captions stay visible and long captions disclose their full text', a
   await expect(end).toHaveCount(0)
 })
 
-
 test('feed sets, changes and removes the type of like through the likes API', async ({ page }) => {
   const { hold, likeActions } = await setup(page, false, true)
   hold()
@@ -165,7 +212,10 @@ test('feed sets, changes and removes the type of like through the likes API', as
   await expect(button).toHaveAttribute('aria-pressed', 'true')
   const picker = page.getByLabel('Выбрать тип лайка')
   await picker.click()
-  await page.getByRole('group', { name: 'Тип лайка' }).getByRole('button', { name: 'Смешно' }).click()
+  await page
+    .getByRole('group', { name: 'Тип лайка' })
+    .getByRole('button', { name: 'Смешно' })
+    .click()
   await expect(picker).toBeFocused()
   const laugh = page.getByRole('button', { name: 'Смешно', exact: true })
   await expect(laugh).toHaveAttribute('aria-pressed', 'true')
@@ -178,9 +228,19 @@ test('feed reads and manages comments through the standalone API', async ({ page
   const { hold } = await setup(page)
   const postId = post(8, '').id
   const path = '/api/v1/comments'
-  const other = { id: '22222222-2222-4222-8222-222222222222', author_id: '44444444-4444-4444-8444-444444444444',
-    text: 'Чужой комментарий', created_at: expires, reply_to_id: null }
-  const own = { ...other, id: '55555555-5555-4555-8555-555555555555', author_id: accountId, text: 'Мой комментарий' }
+  const other = {
+    id: '22222222-2222-4222-8222-222222222222',
+    author_id: '44444444-4444-4444-8444-444444444444',
+    text: 'Чужой комментарий',
+    created_at: expires,
+    reply_to_id: null,
+  }
+  const own = {
+    ...other,
+    id: '55555555-5555-4555-8555-555555555555',
+    author_id: accountId,
+    text: 'Мой комментарий',
+  }
   const calls: string[] = []
   await page.route('**/api/v1/comments**', (route) => {
     const req = route.request()
@@ -227,10 +287,22 @@ test('feed reads and manages comments through the standalone API', async ({ page
   expect(calls).toEqual(['GET', 'PUT', 'POST', 'PATCH', 'DELETE'])
 })
 
-test('comments use the server offset, keep earlier items on retry, and mark only displayed pages read', async ({ page }) => {
-  const first = { id: '22222222-2222-4222-8222-222222222222', author_id: '44444444-4444-4444-8444-444444444444',
-    text: 'Первый комментарий', created_at: expires, reply_to_id: null }
-  const last = { ...first, id: '55555555-5555-4555-8555-555555555555', text: 'Поздний комментарий', reply_to_id: first.id }
+test('comments use the server offset, keep earlier items on retry, and mark only displayed pages read', async ({
+  page,
+}) => {
+  const first = {
+    id: '22222222-2222-4222-8222-222222222222',
+    author_id: '44444444-4444-4444-8444-444444444444',
+    text: 'Первый комментарий',
+    created_at: expires,
+    reply_to_id: null,
+  }
+  const last = {
+    ...first,
+    id: '55555555-5555-4555-8555-555555555555',
+    text: 'Поздний комментарий',
+    reply_to_id: first.id,
+  }
   const { hold } = await setup(page, false, false, false, last.id)
   const offsets: Array<string | null> = []
   const read: string[] = []
@@ -273,7 +345,8 @@ test('feed changes a private favorite through one PUT endpoint', async ({ page }
   const { hold, favoriteActions } = await setup(page)
   const statusLookups: string[] = []
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/v1/me/favorites/state') statusLookups.push(request.url())
+    if (new URL(request.url()).pathname === '/api/v1/me/favorites/state')
+      statusLookups.push(request.url())
   })
   hold()
   for (const name of ['В избранное', 'Убрать из избранного']) {
@@ -307,14 +380,18 @@ test('new entries remain marked until the reader explicitly marks them seen', as
   expect(seenActions).toHaveLength(1)
 })
 
-test('favorites retry and return to the profile through the shared collection', async ({ page }) => {
+test('favorites retry and return to the profile through the shared collection', async ({
+  page,
+}) => {
   const { hold, favoriteActions } = await setup(page)
   let attempts = 0
   await page.route(/\/api\/v1\/me\/favorites(?:\?.*)?$/, async (route) => {
     attempts += 1
     if (attempts === 1) return route.fulfill({ status: 503, json: { detail: 'Temporary' } })
     const saved = { ...post(8, 'Сохранённая запись'), is_favorite: true }
-    return route.fulfill({ json: { items: favoriteActions.length ? [] : [saved], next_offset: null } })
+    return route.fulfill({
+      json: { items: favoriteActions.length ? [] : [saved], next_offset: null },
+    })
   })
   hold()
   await page.getByRole('button', { name: 'Профиль', exact: true }).click()
@@ -329,7 +406,9 @@ test('favorites retry and return to the profile through the shared collection', 
   await expect(page.getByRole('button', { name: 'Избранное', exact: true })).toBeVisible()
 })
 
-test('the like picker remains open while tabbing through choices and closes on leaving', async ({ page }) => {
+test('the like picker remains open while tabbing through choices and closes on leaving', async ({
+  page,
+}) => {
   const { hold } = await setup(page, false, true)
   hold()
   const picker = page.getByLabel('Выбрать тип лайка')

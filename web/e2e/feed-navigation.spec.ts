@@ -12,14 +12,40 @@ const date = '2026-07-14T12:15:00Z'
 
 function post(id: string, text: string) {
   return {
-    id, text, author_id: accountId, created_at: date, updated_at: null, attachments: [],
-    event_date: null, pinned: false, like: null, unread_comment_id: null,
+    id,
+    text,
+    author_id: accountId,
+    created_at: date,
+    updated_at: null,
+    attachments: [],
+    event_date: null,
+    pinned: false,
+    like: null,
+    unread_comment_id: null,
   }
 }
 
 const attachments = [
-  { type: 'photo', photo: { id: photoId, position: 0, url: `/api/v1/photos/${photoId}`, sha256: null, content_type: 'image/png' } },
-  { type: 'video', video: { id: videoId, url: `/api/v1/videos/${videoId}`, content_type: 'video/mp4', size_bytes: 100, duration_ms: 5000 } },
+  {
+    type: 'photo',
+    photo: {
+      id: photoId,
+      position: 0,
+      url: `/api/v1/photos/${photoId}`,
+      sha256: null,
+      content_type: 'image/png',
+    },
+  },
+  {
+    type: 'video',
+    video: {
+      id: videoId,
+      url: `/api/v1/videos/${videoId}`,
+      content_type: 'video/mp4',
+      size_bytes: 100,
+      duration_ms: 5000,
+    },
+  },
 ]
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP8z4AATEhsPBwAM9EBBzDn4UwAAAAASUVORK5CYII=',
@@ -41,29 +67,62 @@ async function setup(page: Page, albumPages = false, twoPhotos = false) {
   let newPost: ReturnType<typeof post> | undefined
   let eventDate: string | null = '2024-02-29'
   let albumId: string | null = null
-  let postAttachments = twoPhotos ? [
-    ...attachments,
-    { type: 'photo', photo: { id: secondPhotoId, position: 2, url: '/api/v1/photos/' + secondPhotoId, sha256: null, content_type: 'image/png' } },
-  ] : attachments
-  const firstPage = Array.from({ length: 10 }, (_, index) => post(`first-${index}`, `Первая страница, запись ${index}`))
-  const rest = Array.from({ length: 6 }, (_, index) => post(`other-${index}`, `Соседняя запись ${index}`))
+  let postAttachments = twoPhotos
+    ? [
+        ...attachments,
+        {
+          type: 'photo',
+          photo: {
+            id: secondPhotoId,
+            position: 2,
+            url: '/api/v1/photos/' + secondPhotoId,
+            sha256: null,
+            content_type: 'image/png',
+          },
+        },
+      ]
+    : attachments
+  const firstPage = Array.from({ length: 10 }, (_, index) =>
+    post(`first-${index}`, `Первая страница, запись ${index}`),
+  )
+  const rest = Array.from({ length: 6 }, (_, index) =>
+    post(`other-${index}`, `Соседняя запись ${index}`),
+  )
   const requests: { path: string; auth?: string }[] = []
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
     const path = url.pathname
     if (path === '/api/v1/auth/login') {
-      return route.fulfill({ json: { access_token: token, token_type: 'bearer', expires_at: '2099-12-09T14:35:00Z' } })
+      return route.fulfill({
+        json: { access_token: token, token_type: 'bearer', expires_at: '2099-12-09T14:35:00Z' },
+      })
     }
     if (path === '/api/v1/me') {
-      return route.fulfill({ json: { id: accountId, login: 'test-owner', role: 'owner', created_at: date } })
+      return route.fulfill({
+        json: { id: accountId, login: 'test-owner', role: 'owner', created_at: date },
+      })
     }
     if (path === '/api/v1/profiles') return route.fulfill({ json: [] })
     if (path === '/api/v1/posts') {
       if (!url.searchParams.get('cursor')) {
-        return route.fulfill({ json: { items: newPost ? [newPost, ...firstPage] : firstPage, next_cursor: 'second-page' } })
+        return route.fulfill({
+          json: {
+            items: newPost ? [newPost, ...firstPage] : firstPage,
+            next_cursor: 'second-page',
+          },
+        })
       }
-      return route.fulfill({ json: { items: [{ ...post(postId, text), event_date: eventDate, attachments: postAttachments }, ...rest], next_cursor: null, albums_by_post: { [postId]: album } } })
+      return route.fulfill({
+        json: {
+          items: [
+            { ...post(postId, text), event_date: eventDate, attachments: postAttachments },
+            ...rest,
+          ],
+          next_cursor: null,
+          albums_by_post: { [postId]: album },
+        },
+      })
     }
     if (path === `/api/v1/photos/${photoId}` || path === `/api/v1/photos/${secondPhotoId}`) {
       return route.fulfill({ contentType: 'image/jpeg', body: png })
@@ -73,42 +132,74 @@ async function setup(page: Page, albumPages = false, twoPhotos = false) {
     }
     if (path === '/api/v1/albums') return route.fulfill({ json: [album] })
     if (path === `/api/v1/albums/${album.id}/posts`) {
-      if (!albumPages) return route.fulfill({ json: { items: [], next_offset: null, previous_offset: null } })
+      if (!albumPages)
+        return route.fulfill({ json: { items: [], next_offset: null, previous_offset: null } })
       expect(url.searchParams.has('limit')).toBe(false)
       const offset = url.searchParams.get('offset')
       expect([null, '7', '0']).toContain(offset)
       const secondPage = offset === '7'
-      return route.fulfill({ json: {
-        items: [{ ...post(postId, secondPage ? 'Вторая страница альбома' : 'Первая страница альбома'), attachments }],
-        limit: 20, next_offset: secondPage ? null : 7, previous_offset: secondPage ? 0 : null,
-      } })
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              ...post(postId, secondPage ? 'Вторая страница альбома' : 'Первая страница альбома'),
+              attachments,
+            },
+          ],
+          limit: 20,
+          next_offset: secondPage ? null : 7,
+          previous_offset: secondPage ? 0 : null,
+        },
+      })
     }
     if (path === `/api/v1/posts/${postId}` && req.method() === 'PATCH') {
       const body = req.postDataJSON()
       if ('album_id' in body) {
         albumId = body.album_id
       } else if (twoPhotos) {
-        expect(body).toEqual({ attachments: [{ type: 'photo', id: photoId }, { type: 'video', id: videoId }] })
+        expect(body).toEqual({
+          attachments: [
+            { type: 'photo', id: photoId },
+            { type: 'video', id: videoId },
+          ],
+        })
         postAttachments = attachments
       } else {
         expect(body).toEqual({ text: 'Новая подпись записи', event_date: null })
         text = 'Новая подпись записи'
         eventDate = null
       }
-      return route.fulfill({ json: { ...post(postId, text), event_date: eventDate, attachments: postAttachments, album_id: albumId } })
+      return route.fulfill({
+        json: {
+          ...post(postId, text),
+          event_date: eventDate,
+          attachments: postAttachments,
+          album_id: albumId,
+        },
+      })
     }
     if (path === `/api/v1/posts/${postId}` || path === `/api/v1/posts/${missingId}`) {
       const auth = req.headers().authorization
       requests.push({ path, auth })
-      if (auth !== 'Bearer ' + token) return route.fulfill({ status: 401, json: { detail: 'Unauthorized' } })
-      if (path.endsWith(missingId)) return route.fulfill({ status: 404, json: { detail: 'Not found' } })
-      return route.fulfill({ json: { ...post(postId, text), event_date: eventDate, album_id: albumId } })
+      if (auth !== 'Bearer ' + token)
+        return route.fulfill({ status: 401, json: { detail: 'Unauthorized' } })
+      if (path.endsWith(missingId))
+        return route.fulfill({ status: 404, json: { detail: 'Not found' } })
+      return route.fulfill({
+        json: { ...post(postId, text), event_date: eventDate, album_id: albumId },
+      })
     }
     return route.fulfill({ status: 404, json: { detail: 'Fixture route not used' } })
   })
-  return { requests, publish: () => {
-    newPost = { ...post('f9940538-cdc4-4db0-922e-b4579909e64c', 'Новая запись второго участника'), created_at: '2026-07-15T12:15:00Z' }
-  } }
+  return {
+    requests,
+    publish: () => {
+      newPost = {
+        ...post('f9940538-cdc4-4db0-922e-b4579909e64c', 'Новая запись второго участника'),
+        created_at: '2026-07-15T12:15:00Z',
+      }
+    },
+  }
 }
 
 async function signIn(page: Page) {
@@ -151,11 +242,16 @@ test('return from edit and album preserves scroll and checks for new posts', asy
 
   await card.getByLabel('Действия с записью').click()
   await card.getByRole('button', { name: 'Скопировать ссылку', exact: true }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-fixture-clipboard', new URL(`/posts/${postId}`, page.url()).href)
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-fixture-clipboard',
+    new URL(`/posts/${postId}`, page.url()).href,
+  )
 })
 
 for (const id of [postId, missingId]) {
-  test(`post link waits for login and opens ${id === postId ? 'the visible post' : 'an unavailable state'}`, async ({ page }) => {
+  test(`post link waits for login and opens ${id === postId ? 'the visible post' : 'an unavailable state'}`, async ({
+    page,
+  }) => {
     const { requests } = await setup(page)
     await page.goto(`/posts/${id}`)
     await expect(page.getByLabel('Логин', { exact: true })).toBeVisible()
@@ -167,7 +263,9 @@ for (const id of [postId, missingId]) {
       await expect(page.getByRole('alert')).toHaveText('Эта запись больше недоступна.')
     }
     expect(requests.length).toBeGreaterThan(0)
-    expect(requests.every(({ path, auth }) => path.endsWith(id) && auth === 'Bearer ' + token)).toBe(true)
+    expect(
+      requests.every(({ path, auth }) => path.endsWith(id) && auth === 'Bearer ' + token),
+    ).toBe(true)
     await page.getByRole('button', { name: 'Назад в ленту' }).click()
     await expect(page).toHaveURL('/')
     await expect(page.getByRole('main', { name: 'Семейная лента' })).toBeVisible()
@@ -198,12 +296,17 @@ test('album cover selection and reset both use the album PATCH', async ({ page }
   await feed.getByRole('button', { name: 'Ещё записи' }).click()
   await feed.getByRole('button', { name: album.name }).click()
 
-  for (const [label, expectedId] of [[/Первая страница альбома.*фото/, photoId], ['Автоматически', null]] as const) {
+  for (const [label, expectedId] of [
+    [/Первая страница альбома.*фото/, photoId],
+    ['Автоматически', null],
+  ] as const) {
     await page.getByRole('button', { name: 'Обложка', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Обложка альбома' })
     await dialog.getByRole('radio', { name: label }).check()
-    const sent = page.waitForRequest((req) => req.method() === 'PATCH'
-      && new URL(req.url()).pathname === `/api/v1/albums/${album.id}`)
+    const sent = page.waitForRequest(
+      (req) =>
+        req.method() === 'PATCH' && new URL(req.url()).pathname === `/api/v1/albums/${album.id}`,
+    )
     await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click()
     expect((await sent).postDataJSON()).toEqual({ cover_photo_id: expectedId })
     await expect(dialog).not.toBeVisible()
@@ -221,8 +324,9 @@ test('a single post can still be assigned from its feed menu', async ({ page }) 
   await card.getByRole('button', { name: 'В альбом…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Альбом записи' })
   await dialog.getByLabel('Выбрать альбом').selectOption(album.id)
-  const sent = page.waitForRequest((req) => req.method() === 'PATCH'
-    && new URL(req.url()).pathname === `/api/v1/posts/${postId}`)
+  const sent = page.waitForRequest(
+    (req) => req.method() === 'PATCH' && new URL(req.url()).pathname === `/api/v1/posts/${postId}`,
+  )
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click()
   expect((await sent).postDataJSON()).toEqual({ album_id: album.id })
   await expect(dialog).not.toBeVisible()
@@ -253,8 +357,18 @@ test('the carousel still shows a photo after removing the selected one', async (
   const card = feed.locator('[data-post-id="' + postId + '"]')
   await expect(card.getByRole('img', { name: 'Фото 1 из 2' })).toBeVisible()
   const stack = card.locator('.feed-photo-stack')
-  await stack.dispatchEvent('pointerdown', { isPrimary: true, pointerId: 1, pointerType: 'touch', clientX: 180 })
-  await stack.dispatchEvent('pointerup', { isPrimary: true, pointerId: 1, pointerType: 'touch', clientX: 60 })
+  await stack.dispatchEvent('pointerdown', {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 180,
+  })
+  await stack.dispatchEvent('pointerup', {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 60,
+  })
   await expect(card.locator('.feed-photo-count')).toHaveText('2 из 2')
   await card.getByLabel('Действия с записью').click()
   await card.getByRole('button', { name: 'Редактировать', exact: true }).click()
@@ -263,7 +377,9 @@ test('the carousel still shows a photo after removing the selected one', async (
   await expect(card.getByRole('img', { name: 'Фото 1 из 1' })).toBeVisible()
 })
 
-test('search preserves filters and results after opening a post, and follows the server offset', async ({ page }) => {
+test('search preserves filters and results after opening a post, and follows the server offset', async ({
+  page,
+}) => {
   await setup(page)
   const offsets: (string | null)[] = []
   await page.route(/\/api\/v1\/posts\/search(?:\?|$)/u, async (route) => {
@@ -272,10 +388,12 @@ test('search preserves filters and results after opening a post, and follows the
     offsets.push(offset)
     expect(searchParams.get('q')).toBe('море')
     expect(searchParams.has('limit')).toBe(false)
-    return route.fulfill({ json: {
-      items: [post(offset ? missingId : postId, offset ? 'Вторая находка' : 'Первая находка')],
-      next_offset: offset ? null : 37,
-    } })
+    return route.fulfill({
+      json: {
+        items: [post(offset ? missingId : postId, offset ? 'Вторая находка' : 'Первая находка')],
+        next_offset: offset ? null : 37,
+      },
+    })
   })
 
   await page.goto('/')
@@ -297,7 +415,9 @@ test('search preserves filters and results after opening a post, and follows the
   expect(offsets).toEqual([null, '37'])
 })
 
-test('a direct post link can retry a temporary failure without signing in again', async ({ page }) => {
+test('a direct post link can retry a temporary failure without signing in again', async ({
+  page,
+}) => {
   await setup(page)
   let attempts = 0
   await page.route(`**/api/v1/posts/${postId}`, async (route) => {
@@ -320,10 +440,14 @@ test('a like changed in an album is immediately correct in the retained feed', a
   let like: string | null = null
   const actions: string[] = []
   await page.route(/\/api\/v1\/posts(?:\?|$)/u, (route) =>
-    route.fulfill({ json: { items: [{ ...entry, like }], next_cursor: null, albums_by_post: { [postId]: album } } }),
+    route.fulfill({
+      json: { items: [{ ...entry, like }], next_cursor: null, albums_by_post: { [postId]: album } },
+    }),
   )
   await page.route(`**/api/v1/albums/${album.id}/posts`, (route) =>
-    route.fulfill({ json: { items: [{ ...entry, like }], next_offset: null, previous_offset: null } }),
+    route.fulfill({
+      json: { items: [{ ...entry, like }], next_offset: null, previous_offset: null },
+    }),
   )
   await page.route(`**/api/v1/likes/posts/${postId}`, async (route) => {
     const method = route.request().method()
@@ -336,19 +460,32 @@ test('a like changed in an album is immediately correct in the retained feed', a
   const feed = page.getByRole('main', { name: 'Семейная лента' })
   await signIn(page)
   await feed.getByRole('button', { name: album.name }).click()
-  const albumScreen = page.getByRole('main').filter({ has: page.getByRole('heading', { name: album.name }) })
+  const albumScreen = page
+    .getByRole('main')
+    .filter({ has: page.getByRole('heading', { name: album.name }) })
   await albumScreen.getByLabel('Выбрать тип лайка').click()
-  await albumScreen.getByRole('group', { name: 'Тип лайка' }).getByRole('button', { name: 'Смешно' }).click()
-  await expect(albumScreen.getByRole('button', { name: 'Смешно', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await albumScreen
+    .getByRole('group', { name: 'Тип лайка' })
+    .getByRole('button', { name: 'Смешно' })
+    .click()
+  await expect(albumScreen.getByRole('button', { name: 'Смешно', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   await albumScreen.getByRole('button', { name: 'Назад в ленту' }).click()
   const reaction = feed.getByRole('button', { name: 'Смешно', exact: true })
   await expect(reaction).toHaveAttribute('aria-pressed', 'true')
   await reaction.click()
-  await expect(feed.getByRole('button', { name: 'Нравится', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(feed.getByRole('button', { name: 'Нравится', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
   expect(actions).toEqual(['PUT', 'DELETE'])
 })
 
-test('repeating search on a temporary failure keeps valid results and never resurfaces a gone post', async ({ page }) => {
+test('repeating search on a temporary failure keeps valid results and never resurfaces a gone post', async ({
+  page,
+}) => {
   await setup(page)
   let attempts = 0
   await page.route(/\/api\/v1\/posts\/search(?:\?|$)/u, async (route) => {
@@ -356,7 +493,9 @@ test('repeating search on a temporary failure keeps valid results and never resu
     if (attempts === 2) return route.fulfill({ status: 503, json: { detail: 'Temporary' } })
     const visible = post(postId, 'Доступная запись')
     const gone = post(missingId, 'Удалённая запись')
-    return route.fulfill({ json: { items: attempts === 1 ? [gone, visible] : [visible], next_offset: null } })
+    return route.fulfill({
+      json: { items: attempts === 1 ? [gone, visible] : [visible], next_offset: null },
+    })
   })
 
   await page.goto('/')

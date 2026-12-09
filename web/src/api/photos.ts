@@ -14,7 +14,12 @@ export async function uploadPhoto(
   return uploadMedia<UploadedPhoto>('/photos', token, file, signal, onProgress)
 }
 
-export async function getPhotoArchive(token: string, offset: number | null, signal: AbortSignal, month: string) {
+export async function getPhotoArchive(
+  token: string,
+  offset: number | null,
+  signal: AbortSignal,
+  month: string,
+) {
   const { data } = await api.get<OffsetPage<Post>>('/photo-archive', {
     params: { offset: offset ?? undefined, month: month || undefined },
     ...authenticated(token, signal),
@@ -33,9 +38,10 @@ export async function getPhoto(
     ...authenticated(token, signal),
     responseType: 'blob',
   })
-  const types = variant === 'original'
-    ? ['image/jpeg', 'image/png', 'image/webp', 'image/heif', 'image/heic']
-    : ['image/jpeg']
+  const types =
+    variant === 'original'
+      ? ['image/jpeg', 'image/png', 'image/webp', 'image/heif', 'image/heic']
+      : ['image/jpeg']
   if (!types.includes(data.type)) throw new Error('Неподдерживаемый тип фото')
   return data
 }

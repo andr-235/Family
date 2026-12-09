@@ -16,11 +16,16 @@ type Selection = { postId: string; photoId: string }
 type Entry = { post: Post; photo: Photo; position: number; count: number }
 const maxSelected = 20
 const monthLabel = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' })
-const photoDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })
+const photoDate = new Intl.DateTimeFormat('ru', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'UTC',
+})
 const eventDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium' })
 
 function archiveDate(post: Post) {
-  return post.event_date ? eventDate.format(new Date(`${post.event_date}T12:00:00`))
+  return post.event_date
+    ? eventDate.format(new Date(`${post.event_date}T12:00:00`))
     : photoDate.format(new Date(post.created_at))
 }
 
@@ -30,7 +35,10 @@ function groupPhotos(posts: Post[]) {
   for (const post of posts) {
     const day = post.event_date ?? post.created_at.slice(0, 10)
     const key = day.slice(0, 7)
-    const month = months.get(key) ?? { label: monthLabel.format(new Date(`${day}T12:00:00`)), entries: [] }
+    const month = months.get(key) ?? {
+      label: monthLabel.format(new Date(`${day}T12:00:00`)),
+      entries: [],
+    }
     const photos = postPhotos(post)
     photos.forEach((photo, position) => {
       if (photo.sha256 && seen.has(photo.sha256)) return
@@ -46,7 +54,10 @@ export function PhotoArchive({ token, account, onBack }: Props) {
   const [month, onMonth] = useState('')
   const [selectedPhotos, setSelectedPhotos] = useState<Map<string, string> | null>(null)
   const { download, downloading } = useZipDownload()
-  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token, { archive: true, archiveMonth: month })
+  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token, {
+    archive: true,
+    archiveMonth: month,
+  })
   const [selection, setSelection] = useState<Selection | null>(null)
   const returnTo = useRef<{ top: number; button: HTMLButtonElement } | null>(null)
   const profileBack = useRef<HTMLButtonElement>(null)
@@ -80,37 +91,83 @@ export function PhotoArchive({ token, account, onBack }: Props) {
   function downloadPhotos() {
     if (!selectedPhotos?.size) return
     const photoIds = [...selectedPhotos.values()]
-    void download((signal) => getPhotoZip(token, { photo_ids: photoIds }, signal),
-      'family-selected-photos.zip', 'Одно из выбранных фото больше недоступно. Сбрось выбор и попробуй снова.')
+    void download(
+      (signal) => getPhotoZip(token, { photo_ids: photoIds }, signal),
+      'family-selected-photos.zip',
+      'Одно из выбранных фото больше недоступно. Сбрось выбор и попробуй снова.',
+    )
   }
 
   return (
     <>
       <main hidden={selection !== null}>
-        <PageHeader title="Фотоархив" back={{ label: 'Назад в профиль', onClick: onBack, ref: profileBack }} />
-        <form key={month} className="archive-month-filter" onSubmit={(event) => {
-          event.preventDefault()
-          const value = new FormData(event.currentTarget).get('month')
-          if (typeof value === 'string' && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value) && !value.startsWith('0000-')) onMonth(value)
-        }}>
-          <label>Месяц архива <input type="month" name="month" defaultValue={month}
-            min="0001-01" max="9999-12" required /></label>
-          <Button variant="plain" className="family-profile-link" type="submit">Показать</Button>
-          {month && <Button variant="plain" className="family-profile-link" onClick={() => onMonth('')}>Все даты</Button>}
+        <PageHeader
+          title="Фотоархив"
+          back={{ label: 'Назад в профиль', onClick: onBack, ref: profileBack }}
+        />
+        <form
+          key={month}
+          className="archive-month-filter"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const value = new FormData(event.currentTarget).get('month')
+            if (
+              typeof value === 'string' &&
+              /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value) &&
+              !value.startsWith('0000-')
+            )
+              onMonth(value)
+          }}
+        >
+          <label>
+            Месяц архива{' '}
+            <input
+              type="month"
+              name="month"
+              defaultValue={month}
+              min="0001-01"
+              max="9999-12"
+              required
+            />
+          </label>
+          <Button variant="plain" className="family-profile-link" type="submit">
+            Показать
+          </Button>
+          {month && (
+            <Button variant="plain" className="family-profile-link" onClick={() => onMonth('')}>
+              Все даты
+            </Button>
+          )}
         </form>
         <div className="archive-selection">
           {selectedPhotos ? (
             <>
-              <span role="status">Выбрано: {selectedPhotos.size} из {maxSelected}</span>
-              <Button variant="plain" className="family-profile-link" onClick={() => setSelectedPhotos(null)} disabled={downloading}>
+              <span role="status">
+                Выбрано: {selectedPhotos.size} из {maxSelected}
+              </span>
+              <Button
+                variant="plain"
+                className="family-profile-link"
+                onClick={() => setSelectedPhotos(null)}
+                disabled={downloading}
+              >
                 Отменить выбор
               </Button>
-              <Button onClick={downloadPhotos} disabled={!selectedPhotos.size || downloading} aria-busy={downloading}>
-                <Download size={18} aria-hidden="true" /> {downloading ? 'Готовим ZIP…' : 'Скачать ZIP'}
+              <Button
+                onClick={downloadPhotos}
+                disabled={!selectedPhotos.size || downloading}
+                aria-busy={downloading}
+              >
+                <Download size={18} aria-hidden="true" />{' '}
+                {downloading ? 'Готовим ZIP…' : 'Скачать ZIP'}
               </Button>
             </>
           ) : (
-            <Button variant="plain" className="family-profile-link" onClick={() => setSelectedPhotos(new Map())}>
+            <Button
+              variant="plain"
+              className="family-profile-link"
+              onClick={() => setSelectedPhotos(new Map())}
+            >
               Выбрать фото
             </Button>
           )}
@@ -125,11 +182,18 @@ export function PhotoArchive({ token, account, onBack }: Props) {
                 const subject = `фото ${position + 1} из ${count}, запись от ${archiveDate(post)}`
                 return (
                   <li key={photo.id}>
-                    <ArchivePhoto token={token} photoId={photo.id}
+                    <ArchivePhoto
+                      token={token}
+                      photoId={photo.id}
                       label={selectedPhotos ? subject : `Открыть ${subject}`}
                       selected={selected}
                       disabled={downloading || (selectedPhotos?.size === maxSelected && !selected)}
-                      onOpen={(button) => selectedPhotos ? togglePhoto(key, photo.id) : open(post.id, photo.id, button)} />
+                      onOpen={(button) =>
+                        selectedPhotos
+                          ? togglePhoto(key, photo.id)
+                          : open(post.id, photo.id, button)
+                      }
+                    />
                   </li>
                 )
               })}
@@ -145,7 +209,11 @@ export function PhotoArchive({ token, account, onBack }: Props) {
             </>
           )}
           {status === 'ready' && !hasMore && months.size === 0 && (
-            <p>{month ? 'За этот месяц фотографий нет.' : 'Здесь появятся фотографии из семейной ленты.'}</p>
+            <p>
+              {month
+                ? 'За этот месяц фотографий нет.'
+                : 'Здесь появятся фотографии из семейной ленты.'}
+            </p>
           )}
           {status === 'ready' && hasMore && (
             <>
@@ -156,9 +224,15 @@ export function PhotoArchive({ token, account, onBack }: Props) {
         </div>
       </main>
       {selection && (
-        <PostDetailScreen key={selection.postId} token={token} account={account}
-          postId={selection.postId} photoId={selection.photoId}
-          onBack={() => setSelection(null)} onRefresh={replacePost} />
+        <PostDetailScreen
+          key={selection.postId}
+          token={token}
+          account={account}
+          postId={selection.postId}
+          photoId={selection.photoId}
+          onBack={() => setSelection(null)}
+          onRefresh={replacePost}
+        />
       )}
     </>
   )

@@ -20,7 +20,14 @@ type Props = {
 }
 
 export function PostDetailScreen({
-  token, account, postId, photoId, backLabel = 'Назад в фотоархив', commentsInitiallyOpen, onBack, onRefresh,
+  token,
+  account,
+  postId,
+  photoId,
+  backLabel = 'Назад в фотоархив',
+  commentsInitiallyOpen,
+  onBack,
+  onRefresh,
 }: Props) {
   const { data: post, error, isFetching, refetch } = usePostDetail(token, postId)
   const gone = error instanceof HttpError && error.status === 404
@@ -37,22 +44,36 @@ export function PostDetailScreen({
   return (
     <main>
       <PageHeader title="Запись" back={{ label: backLabel, onClick: goBack, ref: back }} />
-      {!post && (isFetching || !error) && <p className="archive-state" role="status">Загружаем запись…</p>}
+      {!post && (isFetching || !error) && (
+        <p className="archive-state" role="status">
+          Загружаем запись…
+        </p>
+      )}
       {error && !isFetching && (
         <div className="archive-state">
-          <p role="alert">{gone ? 'Эта запись больше недоступна.' : 'Не удалось загрузить запись.'}</p>
-          {!gone && (
-            <Button onClick={() => void refetch()}>Повторить</Button>
-          )}
+          <p role="alert">
+            {gone ? 'Эта запись больше недоступна.' : 'Не удалось загрузить запись.'}
+          </p>
+          {!gone && <Button onClick={() => void refetch()}>Повторить</Button>}
         </div>
       )}
       {post && !gone && (
         <>
-          {photoId && !post.attachments.some((item) => item.type === 'photo' && item.photo.id === photoId) && (
-            <p className="archive-state" role="status">Выбранного фото больше нет в записи.</p>
-          )}
-          <PostCard post={post} token={token}
-            account={account} initialPhotoId={photoId} commentsInitiallyOpen={commentsInitiallyOpen} />
+          {photoId &&
+            !post.attachments.some(
+              (item) => item.type === 'photo' && item.photo.id === photoId,
+            ) && (
+              <p className="archive-state" role="status">
+                Выбранного фото больше нет в записи.
+              </p>
+            )}
+          <PostCard
+            post={post}
+            token={token}
+            account={account}
+            initialPhotoId={photoId}
+            commentsInitiallyOpen={commentsInitiallyOpen}
+          />
         </>
       )}
     </main>

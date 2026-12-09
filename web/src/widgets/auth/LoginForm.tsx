@@ -33,11 +33,27 @@ export function LoginForm({ onSubmit, busy }: Props) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
       >
-        <Input label="Логин" id="login" name="login" placeholder="Логин" autoComplete="username"
-          autoCapitalize="none" spellCheck={false} required readOnly={busy} />
+        <Input
+          label="Логин"
+          id="login"
+          name="login"
+          placeholder="Логин"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          readOnly={busy}
+        />
 
-        <PasswordInput label="Пароль" id="password" name="password"
-          placeholder="Пароль" autoComplete="current-password" required readOnly={busy} />
+        <PasswordInput
+          label="Пароль"
+          id="password"
+          name="password"
+          placeholder="Пароль"
+          autoComplete="current-password"
+          required
+          readOnly={busy}
+        />
 
         <Button className="button-outline-pulse" type="submit" disabled={busy}>
           <LogIn size={22} strokeWidth={1.6} aria-hidden="true" />

@@ -1,6 +1,12 @@
 import { api, authenticated, uuidPath } from './client'
 
-export type PostComment = { id: string; author_id: string; text: string; created_at: string; reply_to_id: string | null }
+export type PostComment = {
+  id: string
+  author_id: string
+  text: string
+  created_at: string
+  reply_to_id: string | null
+}
 
 function commentPath(id: string) {
   return uuidPath('/comments', id, 'Некорректный адрес комментария')
@@ -8,19 +14,35 @@ function commentPath(id: string) {
 
 export type CommentsPage = { items: PostComment[]; next_offset: number | null }
 
-export async function getPostComments(token: string, postId: string, offset: number, signal: AbortSignal) {
+export async function getPostComments(
+  token: string,
+  postId: string,
+  offset: number,
+  signal: AbortSignal,
+) {
   const { data } = await api.get<CommentsPage>('/comments', {
-    params: { post_id: postId, offset }, ...authenticated(token, signal),
+    params: { post_id: postId, offset },
+    ...authenticated(token, signal),
   })
   return data
 }
 
 export async function createComment(
-  token: string, postId: string, text: string, signal: AbortSignal, replyToId: string | null,
+  token: string,
+  postId: string,
+  text: string,
+  signal: AbortSignal,
+  replyToId: string | null,
 ) {
-  const { data } = await api.post<PostComment>('/comments', {
-    post_id: postId, text, reply_to_id: replyToId,
-  }, authenticated(token, signal))
+  const { data } = await api.post<PostComment>(
+    '/comments',
+    {
+      post_id: postId,
+      text,
+      reply_to_id: replyToId,
+    },
+    authenticated(token, signal),
+  )
   return data
 }
 
@@ -28,8 +50,17 @@ export async function markCommentsRead(token: string, throughId: string, signal:
   await api.put(`${commentPath(throughId)}/read`, undefined, authenticated(token, signal))
 }
 
-export async function updateComment(token: string, commentId: string, text: string, signal: AbortSignal) {
-  const { data } = await api.patch<PostComment>(commentPath(commentId), { text }, authenticated(token, signal))
+export async function updateComment(
+  token: string,
+  commentId: string,
+  text: string,
+  signal: AbortSignal,
+) {
+  const { data } = await api.patch<PostComment>(
+    commentPath(commentId),
+    { text },
+    authenticated(token, signal),
+  )
   return data
 }
 

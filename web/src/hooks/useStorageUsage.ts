@@ -12,8 +12,15 @@ export function useStorageUsage(token: string) {
   })
 
   return {
-    result: query.isFetching ? null : query.isError ? { failed: true }
-      : query.data ? { usage: query.data } : null,
-    reload: () => { void query.refetch() },
+    result: query.isFetching
+      ? null
+      : query.isError
+        ? { failed: true }
+        : query.data
+          ? { usage: query.data }
+          : null,
+    reload: () => {
+      void query.refetch()
+    },
   }
 }

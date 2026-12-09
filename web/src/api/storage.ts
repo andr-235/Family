@@ -8,6 +8,9 @@ export type OriginalStorageUsage = {
 }
 
 export async function getStorageUsage(token: string, signal: AbortSignal) {
-  const { data } = await api.get<OriginalStorageUsage>('/me/storage/usage', authenticated(token, signal))
+  const { data } = await api.get<OriginalStorageUsage>(
+    '/me/storage/usage',
+    authenticated(token, signal),
+  )
   return data
 }

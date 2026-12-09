@@ -11,7 +11,12 @@ export async function listHouseholdProfiles(token: string, signal: AbortSignal) 
   return data
 }
 
-export async function getAvatar(token: string, accountId: string, revision: string, signal: AbortSignal) {
+export async function getAvatar(
+  token: string,
+  accountId: string,
+  revision: string,
+  signal: AbortSignal,
+) {
   const { data } = await api.get<Blob>(
     `/profiles/${encodeURIComponent(accountId)}/avatar/${encodeURIComponent(revision)}`,
     { responseType: 'blob', ...authenticated(token, signal) },
@@ -25,7 +30,11 @@ export async function setDisplayName(token: string, name: string | null, signal:
 }
 
 export async function uploadAvatar(token: string, file: File, signal: AbortSignal) {
-  await api.put('/me/avatar', file, authenticated(token, signal, { 'Content-Type': 'application/octet-stream' }))
+  await api.put(
+    '/me/avatar',
+    file,
+    authenticated(token, signal, { 'Content-Type': 'application/octet-stream' }),
+  )
 }
 
 export async function removeAvatar(token: string, signal: AbortSignal) {

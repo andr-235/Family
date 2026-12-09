@@ -22,17 +22,24 @@ export function PostPhoto({ token, photoId, alt, state, onResult, onOpen }: Prop
 
   return (
     <div className="feed-photo" data-state={state} ref={frame} aria-hidden={state !== 'current'}>
-      {photo && 'url' in photo
-        ? (
-          <>
-            <img src={photo.url} alt={alt} />
-            {onOpen && <Button variant="plain" className="photo-viewer-trigger" aria-haspopup="dialog"
-              aria-label={`Открыть на весь экран: ${alt}`} onClick={onOpen}>
+      {photo && 'url' in photo ? (
+        <>
+          <img src={photo.url} alt={alt} />
+          {onOpen && (
+            <Button
+              variant="plain"
+              className="photo-viewer-trigger"
+              aria-haspopup="dialog"
+              aria-label={`Открыть на весь экран: ${alt}`}
+              onClick={onOpen}
+            >
               <Maximize2 size={17} aria-hidden="true" />
-            </Button>}
-          </>
-        )
-        : <span role="status">{photo ? 'Фото недоступно' : 'Загружаем фото…'}</span>}
+            </Button>
+          )}
+        </>
+      ) : (
+        <span role="status">{photo ? 'Фото недоступно' : 'Загружаем фото…'}</span>
+      )}
     </div>
   )
 }

@@ -1,4 +1,5 @@
-.post-comments-toggle, .post-comment-action {
+.post-comments-toggle,
+.post-comment-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -33,23 +34,50 @@
 .post-comments-note {
   margin: 0 0 12px;
   color: #bfb6c8;
-  font-size: .875rem;
+  font-size: 0.875rem;
 }
 
-.post-comments-list { list-style: none; margin: 0 0 12px; padding: 0; }
-.post-comments-list li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; }
-.post-comment-content { flex: 1; min-width: 0; }
-.post-comment-content span { color: #bfb6c8; font-size: .8rem; }
-.post-comment-content p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.post-comment-action { min-width: 44px; }
+.post-comments-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.post-comments-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+}
+.post-comment-content {
+  flex: 1;
+  min-width: 0;
+}
+.post-comment-content span {
+  color: #bfb6c8;
+  font-size: 0.8rem;
+}
+.post-comment-content p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.post-comment-action {
+  min-width: 44px;
+}
 .post-comments-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
   align-items: end;
   gap: 8px;
 }
-.post-comment-actions, .post-comment-edit > div { display: flex; }
-.post-comment-edit > div { justify-content: flex-end; gap: 8px; }
+.post-comment-actions,
+.post-comment-edit > div {
+  display: flex;
+}
+.post-comment-edit > div {
+  justify-content: flex-end;
+  gap: 8px;
+}
 .post-comment-edit button {
   min-height: 44px;
   padding: 0 8px;
@@ -57,9 +85,12 @@
   background: transparent;
   color: var(--ink);
 }
-.post-comment-edit { margin-top: 6px; }
+.post-comment-edit {
+  margin-top: 6px;
+}
 
-.post-comments-form textarea, .post-comment-edit textarea {
+.post-comments-form textarea,
+.post-comment-edit textarea {
   width: 100%;
   min-width: 0;
   padding: 10px 12px;
@@ -71,7 +102,13 @@
   resize: none;
 }
 
-.post-comment-send { min-width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+.post-comment-send {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
 
 .post-comment-reply {
   grid-column: 1 / -1;
@@ -91,8 +128,14 @@
   min-width: 0;
   margin-top: 3px;
   color: #bfb6c8;
-  font-size: .8rem;
+  font-size: 0.8rem;
 }
 
-.post-comment-reference svg { flex: none; }
-.post-comment-reference span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.post-comment-reference svg {
+  flex: none;
+}
+.post-comment-reference span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

@@ -1,6 +1,13 @@
 import {
-  Bookmark, CalendarDays, Download, FolderOpen, HardDrive,
-  Images, LogOut, Pencil, ShieldCheck,
+  Bookmark,
+  CalendarDays,
+  Download,
+  FolderOpen,
+  HardDrive,
+  Images,
+  LogOut,
+  Pencil,
+  ShieldCheck,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { Account } from '../../api/auth'
@@ -29,7 +36,18 @@ type Props = {
   onAlbums: () => void
 }
 
-export function Profile({ account, token, busy, onLogout, onSecurity, onStorage, onMemories, onFavorites, onArchive, onAlbums }: Props) {
+export function Profile({
+  account,
+  token,
+  busy,
+  onLogout,
+  onSecurity,
+  onStorage,
+  onMemories,
+  onFavorites,
+  onArchive,
+  onAlbums,
+}: Props) {
   const household = useHouseholdProfiles()
   const profile = household?.profiles.find((item) => item.id === account.id)
   const avatar = household?.avatarFor(profile?.avatar_revision)
@@ -47,15 +65,31 @@ export function Profile({ account, token, busy, onLogout, onSecurity, onStorage,
         <Avatar src={avatar} size={29} />
         <div className="profile-heading-info">
           <h2>{name}</h2>
-          <p><span>@{account.login}</span> <span aria-hidden="true">·</span> {account.role === 'owner' ? 'Владелец' : 'Участник семьи'}</p>
-          <Button variant="plain" className="profile-edit" disabled={busy || !household} onClick={() => setEditing(true)}>
+          <p>
+            <span>@{account.login}</span> <span aria-hidden="true">·</span>{' '}
+            {account.role === 'owner' ? 'Владелец' : 'Участник семьи'}
+          </p>
+          <Button
+            variant="plain"
+            className="profile-edit"
+            disabled={busy || !household}
+            onClick={() => setEditing(true)}
+          >
             <Pencil size={14} aria-hidden="true" /> Редактировать
           </Button>
         </div>
       </section>
-      {editing && household && <EditProfileDialog token={token} login={account.login}
-        name={name} hasAvatar={Boolean(profile?.avatar_revision)}
-        avatar={avatar} refresh={household.refresh} onClose={() => setEditing(false)} />}
+      {editing && household && (
+        <EditProfileDialog
+          token={token}
+          login={account.login}
+          name={name}
+          hasAvatar={Boolean(profile?.avatar_revision)}
+          avatar={avatar}
+          refresh={household.refresh}
+          onClose={() => setEditing(false)}
+        />
+      )}
 
       <ProfileFamily account={account} token={token} busy={busy} />
 
@@ -73,10 +107,21 @@ export function Profile({ account, token, busy, onLogout, onSecurity, onStorage,
         <h2 id="profile-data">Аккаунт и данные</h2>
         <div className="profile-group-rows">
           <ProfileRow icon={ShieldCheck} label="Безопасность" busy={busy} onClick={onSecurity} />
-          <ProfileRow icon={HardDrive} label="Место в хранилище" hint={storageHint} busy={busy} onClick={onStorage} />
+          <ProfileRow
+            icon={HardDrive}
+            label="Место в хранилище"
+            hint={storageHint}
+            busy={busy}
+            onClick={onStorage}
+          />
           {account.role === 'owner' && (
-            <Button variant="plain" className="profile-row" aria-busy={downloading}
-              disabled={busy || downloading} onClick={() => void downloadFamily(token)}>
+            <Button
+              variant="plain"
+              className="profile-row"
+              aria-busy={downloading}
+              disabled={busy || downloading}
+              onClick={() => void downloadFamily(token)}
+            >
               <Download className="profile-row-icon" size={20} aria-hidden="true" />
               <span>{downloading ? 'Готовим ZIP…' : 'Экспорт семьи'}</span>
             </Button>
@@ -84,7 +129,13 @@ export function Profile({ account, token, busy, onLogout, onSecurity, onStorage,
         </div>
       </section>
 
-      <ProfileRow icon={LogOut} label={busy ? 'Выходим…' : 'Выйти'} variant="logout" busy={busy} onClick={onLogout} />
+      <ProfileRow
+        icon={LogOut}
+        label={busy ? 'Выходим…' : 'Выйти'}
+        variant="logout"
+        busy={busy}
+        onClick={onLogout}
+      />
     </main>
   )
 }

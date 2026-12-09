@@ -8,7 +8,10 @@ const date = new Intl.DateTimeFormat('ru', { dateStyle: 'medium' })
 export function PostMeta({ author, avatar, createdAt, actions }: Props) {
   return (
     <header className="post-meta">
-      <span className="post-author"><Avatar src={avatar} />{author}</span>
+      <span className="post-author">
+        <Avatar src={avatar} />
+        {author}
+      </span>
       <time dateTime={createdAt}>{date.format(new Date(createdAt))}</time>
       {actions}
     </header>

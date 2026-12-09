@@ -10,26 +10,43 @@
   --control-hover-ease: cubic-bezier(0.35, 0, 0.3, 1);
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; }
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
 .family-loading {
   padding: 24px 16px;
   color: #bfb6c8;
   text-align: center;
 }
 
-input, button { font: inherit; }
-button:not(:disabled) { cursor: pointer; }
-:focus-visible { outline: 2px solid #c6a9f3; outline-offset: 3px; }
+input,
+button {
+  font: inherit;
+}
+button:not(:disabled) {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid #c6a9f3;
+  outline-offset: 3px;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(button, summary):focus-visible { --control-hover-time: 360ms; }
+  :where(button, summary):focus-visible {
+    --control-hover-time: 360ms;
+  }
   @media (hover: hover) {
-    :where(button, summary):hover { --control-hover-time: 360ms; }
+    :where(button, summary):hover {
+      --control-hover-time: 360ms;
+    }
   }
 
   :where(button, summary) {
-    transition: background-color var(--control-hover-time) var(--control-hover-ease),
+    transition:
+      background-color var(--control-hover-time) var(--control-hover-ease),
       border-color var(--control-hover-time) var(--control-hover-ease),
       color var(--control-hover-time) var(--control-hover-ease),
       box-shadow var(--control-hover-time) var(--control-hover-ease),
@@ -50,7 +67,6 @@ button:not(:disabled) { cursor: pointer; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
 
 .family-toaster[data-sonner-toaster][data-sonner-theme='dark'] {
   --normal-bg: var(--surface);

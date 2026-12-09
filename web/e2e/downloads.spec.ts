@@ -5,28 +5,53 @@ const postId = 'c0d0a6bf-6dc4-4bd6-9224-0ddc70868a6e'
 const photoId = '0ccd09c6-ad7b-4cdf-860c-bd88d559c57a'
 const accountId = 'a0e2c26c-d125-4183-80f7-1f30e2e184fd'
 const photoPath = `/api/v1/photos/${photoId}`
-const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z', 'base64')
+const jpeg = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCLAGVxf//Z',
+  'base64',
+)
 const original = Buffer.from('synthetic HEIC download bytes')
 const zip = Buffer.from('synthetic ZIP download bytes')
 const expires = '2099-12-09T14:35:00Z'
 
-test('protected ZIP and HEIC downloads preserve bytes, names, and retry after errors', async ({ page }) => {
+test('protected ZIP and HEIC downloads preserve bytes, names, and retry after errors', async ({
+  page,
+}) => {
   let zipRequests = 0
   await page.route('**/api/v1/**', async (route) => {
     const { pathname: path, searchParams } = new URL(route.request().url())
     if (path === '/api/v1/auth/login') {
-      return route.fulfill({ json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires } })
+      return route.fulfill({
+        json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires },
+      })
     }
     expect(route.request().headers().authorization).toBe('Bearer fixture-only')
     if (path === '/api/v1/me') {
-      return route.fulfill({ json: { id: accountId, login: 'owner', role: 'owner', created_at: expires } })
+      return route.fulfill({
+        json: { id: accountId, login: 'owner', role: 'owner', created_at: expires },
+      })
     }
     if (path === '/api/v1/profiles') return route.fulfill({ json: [] })
     if (path === '/api/v1/posts') {
-      return route.fulfill({ json: { items: [{
-        id: postId, author_id: accountId, created_at: expires, text: 'Фото для проверки', is_favorite: false,
-        attachments: [{ type: 'photo', photo: { id: photoId, url: photoPath, position: 1, content_type: 'image/heic' } }],
-      }], next_cursor: null } })
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: postId,
+              author_id: accountId,
+              created_at: expires,
+              text: 'Фото для проверки',
+              is_favorite: false,
+              attachments: [
+                {
+                  type: 'photo',
+                  photo: { id: photoId, url: photoPath, position: 1, content_type: 'image/heic' },
+                },
+              ],
+            },
+          ],
+          next_cursor: null,
+        },
+      })
     }
     if (path === photoPath && ['display', 'preview'].includes(searchParams.get('variant') ?? '')) {
       return route.fulfill({ contentType: 'image/jpeg', body: jpeg })
@@ -74,10 +99,14 @@ test.describe('photo archive in a timezone ahead of UTC', () => {
     await page.route('**/api/v1/**', async (route) => {
       const { pathname, searchParams } = new URL(route.request().url())
       if (pathname === '/api/v1/auth/login') {
-        return route.fulfill({ json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires } })
+        return route.fulfill({
+          json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires },
+        })
       }
       if (pathname === '/api/v1/me') {
-        return route.fulfill({ json: { id: accountId, login: 'owner', role: 'owner', created_at: expires } })
+        return route.fulfill({
+          json: { id: accountId, login: 'owner', role: 'owner', created_at: expires },
+        })
       }
       if (pathname === '/api/v1/profiles') return route.fulfill({ json: [] })
       if (pathname === '/api/v1/posts') {
@@ -90,10 +119,29 @@ test.describe('photo archive in a timezone ahead of UTC', () => {
         const month = searchParams.get('month')
         const offset = searchParams.get('offset')
         requests.push({ month, offset })
-        const items = offset === '37' ? [{
-          id: postId, author_id: accountId, created_at: '2026-01-31T23:30:00Z', event_date: null, is_favorite: false,
-          attachments: [{ type: 'photo', photo: { id: photoId, url: photoPath, position: 1, content_type: 'image/heic' } }],
-        }] : []
+        const items =
+          offset === '37'
+            ? [
+                {
+                  id: postId,
+                  author_id: accountId,
+                  created_at: '2026-01-31T23:30:00Z',
+                  event_date: null,
+                  is_favorite: false,
+                  attachments: [
+                    {
+                      type: 'photo',
+                      photo: {
+                        id: photoId,
+                        url: photoPath,
+                        position: 1,
+                        content_type: 'image/heic',
+                      },
+                    },
+                  ],
+                },
+              ]
+            : []
         return route.fulfill({ json: { items, next_offset: month || offset ? null : 37 } })
       }
       if (pathname === photoPath) return route.fulfill({ contentType: 'image/jpeg', body: jpeg })
@@ -108,7 +156,9 @@ test.describe('photo archive in a timezone ahead of UTC', () => {
     await page.getByRole('button', { name: 'Фотоархив', exact: true }).click()
     await page.getByRole('button', { name: 'Смотреть более ранние записи' }).click()
     const january = page.getByRole('region', { name: /январь 2026/ })
-    await expect(january.getByRole('button', { name: /Открыть фото 1.*31 янв.*23:30/ })).toBeVisible()
+    await expect(
+      january.getByRole('button', { name: /Открыть фото 1.*31 янв.*23:30/ }),
+    ).toBeVisible()
     await page.getByLabel('Месяц архива').fill('2026-03')
     await page.getByRole('button', { name: 'Показать', exact: true }).click()
     await expect(page.getByText('За этот месяц фотографий нет.')).toBeVisible()
@@ -127,15 +177,20 @@ test('profile and album download the correct ZIP with the shared hook', async ({
     const req = route.request()
     const { pathname: path } = new URL(req.url())
     if (path === '/api/v1/auth/login') {
-      return route.fulfill({ json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires } })
+      return route.fulfill({
+        json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires },
+      })
     }
     expect(req.headers().authorization).toBe('Bearer fixture-only')
     if (path === '/api/v1/me') {
-      return route.fulfill({ json: { id: accountId, login: 'owner', role: 'owner', created_at: expires } })
+      return route.fulfill({
+        json: { id: accountId, login: 'owner', role: 'owner', created_at: expires },
+      })
     }
     if (path === '/api/v1/profiles') return route.fulfill({ json: [] })
     if (path === '/api/v1/posts') return route.fulfill({ json: { items: [], next_cursor: null } })
-    if (path === '/api/v1/albums') return route.fulfill({ json: [{ id: albumId, name, cover: null }] })
+    if (path === '/api/v1/albums')
+      return route.fulfill({ json: [{ id: albumId, name, cover: null }] })
     if (path === '/api/v1/albums/' + albumId + '/posts') {
       return route.fulfill({ json: { items: [], previous_offset: null, next_offset: null } })
     }

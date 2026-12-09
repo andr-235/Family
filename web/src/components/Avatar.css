@@ -11,4 +11,8 @@
   background: linear-gradient(145deg, #462637, #192941);
 }
 
-.post-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.post-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

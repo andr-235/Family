@@ -7,9 +7,11 @@ export function StoredPhotoPreview({ token, photoId, alt }: Props) {
 
   return (
     <div className="stored-photo-preview" ref={frame}>
-      {photo && 'url' in photo
-        ? <img src={photo.url} alt={alt} />
-        : <span role="status">{photo ? 'Фото недоступно' : 'Загружаем…'}</span>}
+      {photo && 'url' in photo ? (
+        <img src={photo.url} alt={alt} />
+      ) : (
+        <span role="status">{photo ? 'Фото недоступно' : 'Загружаем…'}</span>
+      )}
     </div>
   )
 }

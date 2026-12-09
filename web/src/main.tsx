@@ -10,6 +10,14 @@ createRoot(document.getElementById('root')!).render(
     <LazyMotion features={domMax} strict>
       <App />
     </LazyMotion>
-    <Toaster className="family-toaster" theme="dark" position="top-center" closeButton richColors containerAriaLabel="Уведомления" toastOptions={{ closeButtonAriaLabel: 'Закрыть уведомление' }} />
+    <Toaster
+      className="family-toaster"
+      theme="dark"
+      position="top-center"
+      closeButton
+      richColors
+      containerAriaLabel="Уведомления"
+      toastOptions={{ closeButtonAriaLabel: 'Закрыть уведомление' }}
+    />
   </StrictMode>,
 )

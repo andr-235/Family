@@ -56,11 +56,12 @@ export const useAuthStore = create<AuthState>()((set, get) => {
       } catch (reason) {
         if (session) await signOut(session.access_token).catch(() => undefined)
         const status = reason instanceof HttpError ? reason.status : undefined
-        const message = !session && status === 401
-          ? 'Неверный логин или пароль.'
-          : status === 429
-            ? 'Слишком много попыток. Попробуй чуть позже.'
-            : 'Не удалось войти. Попробуй ещё раз.'
+        const message =
+          !session && status === 401
+            ? 'Неверный логин или пароль.'
+            : status === 429
+              ? 'Слишком много попыток. Попробуй чуть позже.'
+              : 'Не удалось войти. Попробуй ещё раз.'
         toast.error(message, { id: 'auth-login-error', duration: Infinity })
       } finally {
         set({ busy: false })
@@ -77,7 +78,10 @@ export const useAuthStore = create<AuthState>()((set, get) => {
         toast.dismiss('auth-logout-error')
         setSignedIn(null)
       } catch {
-        toast.error('Не удалось выйти. Попробуй ещё раз.', { id: 'auth-logout-error', duration: Infinity })
+        toast.error('Не удалось выйти. Попробуй ещё раз.', {
+          id: 'auth-logout-error',
+          duration: Infinity,
+        })
       } finally {
         set({ busy: false })
       }

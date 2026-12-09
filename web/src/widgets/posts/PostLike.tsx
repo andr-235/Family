@@ -28,42 +28,68 @@ export function PostLike({ postId, token, like, own }: Props) {
     trigger.current?.focus({ preventScroll: true })
   }
 
-  return (
-    own ? (
-      active && <span className={style} role="img" aria-label={`Реакция на запись: ${label}`}>
+  return own ? (
+    active && (
+      <span className={style} role="img" aria-label={`Реакция на запись: ${label}`}>
         <Icon size={20} aria-hidden="true" />
       </span>
-    ) : (
-      <div className="post-like-controls">
-        <Button variant="plain" className={style}
-          aria-label={label} aria-pressed={active} disabled={busy} onClick={() => void changeLike(active ? null : 'like')}>
-          <Icon size={20} aria-hidden="true" />
-        </Button>
-        <details ref={picker} className="post-like-picker" onBlur={(event) => {
+    )
+  ) : (
+    <div className="post-like-controls">
+      <Button
+        variant="plain"
+        className={style}
+        aria-label={label}
+        aria-pressed={active}
+        disabled={busy}
+        onClick={() => void changeLike(active ? null : 'like')}
+      >
+        <Icon size={20} aria-hidden="true" />
+      </Button>
+      <details
+        ref={picker}
+        className="post-like-picker"
+        onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-        }} onKeyDown={(event) => {
+        }}
+        onKeyDown={(event) => {
           if (event.key === 'Escape' && event.currentTarget.open) {
             event.preventDefault()
             closePicker()
           }
-        }}>
-          <summary ref={trigger} className="post-like" aria-label="Выбрать тип лайка" aria-controls={choicesId}>
-            <ChevronDown size={17} aria-hidden="true" />
-          </summary>
-          <div id={choicesId} className="post-like-options" role="group" aria-label="Тип лайка">
-            {(Object.keys(likes) as LikeType[]).map((type) => {
-              const { Icon: OptionIcon, label: option } = likes[type]
-              return <Button key={type} variant="plain" className={`post-like${like === type ? ' post-like--active' : ''}`}
-                aria-label={option} title={option} aria-pressed={like === type} disabled={busy} onClick={() => {
+        }}
+      >
+        <summary
+          ref={trigger}
+          className="post-like"
+          aria-label="Выбрать тип лайка"
+          aria-controls={choicesId}
+        >
+          <ChevronDown size={17} aria-hidden="true" />
+        </summary>
+        <div id={choicesId} className="post-like-options" role="group" aria-label="Тип лайка">
+          {(Object.keys(likes) as LikeType[]).map((type) => {
+            const { Icon: OptionIcon, label: option } = likes[type]
+            return (
+              <Button
+                key={type}
+                variant="plain"
+                className={`post-like${like === type ? ' post-like--active' : ''}`}
+                aria-label={option}
+                title={option}
+                aria-pressed={like === type}
+                disabled={busy}
+                onClick={() => {
                   closePicker()
                   void changeLike(type)
-                }}>
+                }}
+              >
                 <OptionIcon size={20} aria-hidden="true" />
               </Button>
-            })}
-          </div>
-        </details>
-      </div>
-    )
+            )
+          })}
+        </div>
+      </details>
+    </div>
   )
 }

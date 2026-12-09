@@ -17,7 +17,10 @@ export async function signIn(login: string, password: string): Promise<Session> 
 }
 
 export async function getMe(token: string): Promise<Account> {
-  const { data } = await api.get<Account>('/me', authenticated(token, undefined, { 'Cache-Control': 'no-cache, no-store' }))
+  const { data } = await api.get<Account>(
+    '/me',
+    authenticated(token, undefined, { 'Cache-Control': 'no-cache, no-store' }),
+  )
   return data
 }
 

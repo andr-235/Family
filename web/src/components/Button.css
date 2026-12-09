@@ -11,14 +11,20 @@
   background:
     linear-gradient(var(--surface), var(--surface)) padding-box,
     linear-gradient(110deg, #8652b6, #a75895 43%, #c19460) border-box;
-  box-shadow: -2px 0 16px #a665d12a, 3px 2px 17px #eac09924;
+  box-shadow:
+    -2px 0 16px #a665d12a,
+    3px 2px 17px #eac09924;
   color: var(--ink);
   font-weight: 700;
 }
 
-.button-gradient:disabled { opacity: 0.6; }
+.button-gradient:disabled {
+  opacity: 0.6;
+}
 
-.button-outline-pulse { position: relative; }
+.button-outline-pulse {
+  position: relative;
+}
 
 .button-outline-pulse::before,
 .button-outline-pulse::after {
@@ -29,21 +35,31 @@
   border-radius: inherit;
   pointer-events: none;
   background: linear-gradient(110deg, #ac65f1, #e46baf 43%, #f5ad58);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
   mask-composite: exclude;
   opacity: 0;
 }
 
 .button-outline-pulse:focus-visible:not(:disabled) {
-  box-shadow: -2px 0 14px #ac65f14d, 3px 2px 15px #f5ad5845;
+  box-shadow:
+    -2px 0 14px #ac65f14d,
+    3px 2px 15px #f5ad5845;
 }
-.button-outline-pulse:focus-visible:not(:disabled)::before { opacity: 1; }
+.button-outline-pulse:focus-visible:not(:disabled)::before {
+  opacity: 1;
+}
 
 @media (hover: hover) {
   .button-outline-pulse:hover:not(:disabled) {
-    box-shadow: -2px 0 14px #ac65f14d, 3px 2px 15px #f5ad5845;
+    box-shadow:
+      -2px 0 14px #ac65f14d,
+      3px 2px 15px #f5ad5845;
   }
-  .button-outline-pulse:hover:not(:disabled)::before { opacity: 1; }
+  .button-outline-pulse:hover:not(:disabled)::before {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -56,6 +72,11 @@
 }
 
 @keyframes button-outline-pulse {
-  0%, 100% { opacity: 0.1; }
-  50% { opacity: 0.68; }
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  50% {
+    opacity: 0.68;
+  }
 }

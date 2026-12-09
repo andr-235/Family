@@ -19,7 +19,18 @@ type Props = {
   onDelete?: () => void
 }
 
-export function PostActions({ postId, busy, deleting, pinned, onPin, onAlbum, zip, favorite, onEdit, onDelete }: Props) {
+export function PostActions({
+  postId,
+  busy,
+  deleting,
+  pinned,
+  onPin,
+  onAlbum,
+  zip,
+  favorite,
+  onEdit,
+  onDelete,
+}: Props) {
   const { downloadPost, downloading } = useZipDownload()
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
@@ -60,67 +71,135 @@ export function PostActions({ postId, busy, deleting, pinned, onPin, onAlbum, zi
 
   return (
     <div className="post-actions">
-      <details ref={menu} onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget) && !dialog.current?.open) {
-          event.currentTarget.open = false
-        }
-      }} onKeyDown={(event) => {
-        if (event.key === 'Escape' && event.currentTarget.open && !dialog.current?.open) {
-          event.currentTarget.open = false
-          trigger.current?.focus()
-        }
-      }}>
+      <details
+        ref={menu}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget) && !dialog.current?.open) {
+            event.currentTarget.open = false
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && event.currentTarget.open && !dialog.current?.open) {
+            event.currentTarget.open = false
+            trigger.current?.focus()
+          }
+        }}
+      >
         <summary ref={trigger} aria-label="Действия с записью">
           <Ellipsis size={22} aria-hidden="true" />
         </summary>
         <div className="post-actions-menu">
-          <Button variant="plain" disabled={busy} onClick={() => {
-            closeMenu()
-            onPin()
-          }}>
-            {pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />}
+          <Button
+            variant="plain"
+            disabled={busy}
+            onClick={() => {
+              closeMenu()
+              onPin()
+            }}
+          >
+            {pinned ? (
+              <PinOff size={17} aria-hidden="true" />
+            ) : (
+              <Pin size={17} aria-hidden="true" />
+            )}
             {pinned ? 'Открепить' : 'Закрепить'}
           </Button>
           {favorite}
-          {postId && <Button variant="plain" disabled={busy} onClick={() => void copyPostLink()}>
-            <Link2 size={17} aria-hidden="true" /> Скопировать ссылку
-          </Button>}
-          {manualLink && <input className="post-action-share-url" aria-label="Ссылка на запись"
-            readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} />}
-          {onAlbum && <Button variant="plain" disabled={busy} onClick={() => {
-            closeMenu()
-            onAlbum()
-          }}>
-            <FolderOpen size={17} aria-hidden="true" /> В альбом…
-          </Button>}
-          {zip && <Button variant="plain" disabled={busy} aria-disabled={downloading || undefined}
-            onClick={() => void downloadPost(zip.token, zip.postId)}>
-            <Download size={17} aria-hidden="true" />
-            {downloading ? 'Готовим ZIP…' : 'Скачать все фото (ZIP)'}
-          </Button>}
-          {onEdit && <Button variant="plain" disabled={busy} onClick={() => {
-            closeMenu()
-            onEdit()
-          }}>
-            <Pencil size={17} aria-hidden="true" /> Редактировать
-          </Button>}
-          {onDelete && <Button variant="plain" className="post-action-delete" disabled={busy} onClick={askToDelete}>
-            <Trash2 size={17} aria-hidden="true" /> Удалить
-          </Button>}
+          {postId && (
+            <Button variant="plain" disabled={busy} onClick={() => void copyPostLink()}>
+              <Link2 size={17} aria-hidden="true" /> Скопировать ссылку
+            </Button>
+          )}
+          {manualLink && (
+            <input
+              className="post-action-share-url"
+              aria-label="Ссылка на запись"
+              readOnly
+              value={manualLink}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          )}
+          {onAlbum && (
+            <Button
+              variant="plain"
+              disabled={busy}
+              onClick={() => {
+                closeMenu()
+                onAlbum()
+              }}
+            >
+              <FolderOpen size={17} aria-hidden="true" /> В альбом…
+            </Button>
+          )}
+          {zip && (
+            <Button
+              variant="plain"
+              disabled={busy}
+              aria-disabled={downloading || undefined}
+              onClick={() => void downloadPost(zip.token, zip.postId)}
+            >
+              <Download size={17} aria-hidden="true" />
+              {downloading ? 'Готовим ZIP…' : 'Скачать все фото (ZIP)'}
+            </Button>
+          )}
+          {onEdit && (
+            <Button
+              variant="plain"
+              disabled={busy}
+              onClick={() => {
+                closeMenu()
+                onEdit()
+              }}
+            >
+              <Pencil size={17} aria-hidden="true" /> Редактировать
+            </Button>
+          )}
+          {onDelete && (
+            <Button
+              variant="plain"
+              className="post-action-delete"
+              disabled={busy}
+              onClick={askToDelete}
+            >
+              <Trash2 size={17} aria-hidden="true" /> Удалить
+            </Button>
+          )}
         </div>
       </details>
-      <dialog ref={dialog} className="post-delete-dialog" aria-label="Удалить запись?"
-        onClose={() => trigger.current?.focus()}>
-        <span className="post-delete-icon" aria-hidden="true"><Trash2 size={22} /></span>
+      <dialog
+        ref={dialog}
+        className="post-delete-dialog"
+        aria-label="Удалить запись?"
+        onClose={() => trigger.current?.focus()}
+      >
+        <span className="post-delete-icon" aria-hidden="true">
+          <Trash2 size={22} />
+        </span>
         <h2>Удалить запись?</h2>
         <p>Запись исчезнет из ленты у обоих. Восстановить её не получится.</p>
         <form method="dialog">
-          <Button variant="plain" type="submit" className="post-delete-cancel">Отмена</Button>
-          <Button variant="plain" className="post-delete-confirm" onClick={() => void confirmDelete()}>Удалить запись</Button>
+          <Button variant="plain" type="submit" className="post-delete-cancel">
+            Отмена
+          </Button>
+          <Button
+            variant="plain"
+            className="post-delete-confirm"
+            onClick={() => void confirmDelete()}
+          >
+            Удалить запись
+          </Button>
         </form>
       </dialog>
-      {downloading && <span className="sr-only" role="status">Готовим ZIP…</span>}
-      {deleting && <span className="sr-only" role="status">Удаляем запись…</span>}
+      {downloading && (
+        <span className="sr-only" role="status">
+          Готовим ZIP…
+        </span>
+      )}
+      {deleting && (
+        <span className="sr-only" role="status">
+          Удаляем запись…
+        </span>
+      )}
     </div>
   )
 }

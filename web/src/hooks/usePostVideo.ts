@@ -11,16 +11,18 @@ export function usePostVideo(token: string, videoId: string) {
     if (!attempt) return
     const controller = new AbortController()
     let objectUrl = ''
-    void getVideo(token, videoId, controller.signal).then((blob) => {
-      if (controller.signal.aborted) return
-      objectUrl = URL.createObjectURL(blob)
-      setUrl(objectUrl)
-      setLoading(false)
-    }).catch(() => {
-      if (controller.signal.aborted) return
-      setFailed(true)
-      setLoading(false)
-    })
+    void getVideo(token, videoId, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return
+        setFailed(true)
+        setLoading(false)
+      })
     return () => {
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
