@@ -10,6 +10,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
 from app.infrastructure.photo_zip import write_photo_zip
+from app.models.album import Album
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
 from app.repositories.posts import PostsRepository
@@ -43,10 +44,10 @@ class PostsService:
         return await self.posts.list_visible(limit, offset, pin_first=pin_first)
 
     async def archive(
-        self, limit: int, offset: int
+        self, limit: int, offset: int, *, month: str | None = None
     ) -> tuple[list[Post], dict[UUID, str]]:
         async with self.begin():
-            posts = await self.posts.list_archive(limit, offset)
+            posts = await self.posts.list_archive(limit, offset, month=month)
             missing = {
                 photo.id: photo.storage_key
                 for post in posts
@@ -61,6 +62,12 @@ class PostsService:
             if digests:
                 await self.posts.save_photo_digests(digests)
         return posts, digests
+
+    async def memories(self, day: date, limit: int, offset: int) -> list[Post]:
+        return await self.posts.list_memories(day, limit, offset)
+
+    async def albums_for_posts(self, posts: list[Post]) -> dict[UUID, Album]:
+        return await self.posts.list_post_albums([post.id for post in posts])
 
     async def unread_comments(
         self, posts: list[Post], reader_id: UUID

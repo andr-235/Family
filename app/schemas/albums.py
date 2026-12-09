@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 
 class AlbumName(BaseModel):
@@ -25,6 +25,28 @@ class AlbumCover(BaseModel):
 
 class AlbumListItem(AlbumResponse):
     cover: AlbumCover | None
+
+
+class AlbumCoverChange(BaseModel):
+    photo_id: UUID | None
+
+
+class AlbumCandidate(BaseModel):
+    id: UUID
+    text: str | None
+    created_at: AwareDatetime
+    album: AlbumResponse | None
+    cover: AlbumCover | None
+
+
+class AlbumCandidatesResponse(BaseModel):
+    items: list[AlbumCandidate]
+    limit: int
+    offset: int
+
+
+class AlbumPostsAdd(BaseModel):
+    post_ids: Annotated[list[UUID], Field(min_length=1, max_length=50)]
 
 
 class AlbumAssignment(BaseModel):

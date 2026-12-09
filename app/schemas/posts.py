@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictInt, TypeAdapter
 
+from app.schemas.albums import AlbumResponse
+
 
 class ExistingPhoto(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -24,6 +26,7 @@ class PhotoResponse(BaseModel):
     position: int
     url: str
     sha256: str | None = None
+    content_type: str
 
 
 class PostResponse(BaseModel):
@@ -43,6 +46,10 @@ class FeedResponse(BaseModel):
     items: list[PostResponse]
     limit: int
     offset: int
+
+
+class FeedWithAlbumsResponse(FeedResponse):
+    albums_by_post: dict[UUID, AlbumResponse] | None = None
 
 
 class DeletedPostResponse(BaseModel):

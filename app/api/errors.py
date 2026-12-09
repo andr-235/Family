@@ -5,6 +5,8 @@ from fastapi.responses import JSONResponse
 from app.api.headers import PRIVATE_NO_STORE
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoTooLargeError
 from app.services.errors import (
+    AlbumAssignmentConflictError,
+    AlbumCoverUnavailableError,
     AlbumNotFoundError,
     CommentForbiddenError,
     CommentNotFoundError,
@@ -29,6 +31,8 @@ async def validation_error(
 
 
 _post_errors = {
+    AlbumAssignmentConflictError: (409, "Запись уже находится в другом альбоме."),
+    AlbumCoverUnavailableError: (404, "Фото недоступно в этом альбоме."),
     AlbumNotFoundError: (404, "Альбом не найден."),
     CommentForbiddenError: (403, "Только автор может удалить комментарий."),
     CommentNotFoundError: (404, "Комментарий не найден."),

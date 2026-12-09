@@ -11,6 +11,11 @@ class Album(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
+    cover_photo_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "post_photos.id", name="fk_albums_cover_photo_id", ondelete="SET NULL"
+        )
+    )
 
 
 class AlbumPost(Base):

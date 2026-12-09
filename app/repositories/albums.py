@@ -26,6 +26,7 @@ class AlbumsRepository:
                 .over(
                     partition_by=AlbumPost.album_id,
                     order_by=(
+                        (Album.cover_photo_id == PostPhoto.id).desc().nulls_last(),
                         Post.created_at.desc(),
                         Post.id.desc(),
                         PostPhoto.position,
@@ -34,6 +35,7 @@ class AlbumsRepository:
                 .label("rank"),
             )
             .select_from(AlbumPost)
+            .join(Album, Album.id == AlbumPost.album_id)
             .join(Post, Post.id == AlbumPost.post_id)
             .join(PostPhoto, PostPhoto.post_id == Post.id)
             .where(Post.deleted_at.is_(None))
@@ -70,6 +72,60 @@ class AlbumsRepository:
             .offset(offset)
         )
         return list(rows)
+
+    async def lock_cover_photo(self, album_id: UUID, photo_id: UUID) -> bool:
+        post = await self.session.scalar(
+            select(Post.id)
+            .join(PostPhoto, PostPhoto.post_id == Post.id)
+            .where(PostPhoto.id == photo_id, Post.deleted_at.is_(None))
+            .with_for_update(of=Post)
+        )
+        if post is None:
+            return False
+        photo = await self.session.scalar(
+            select(PostPhoto.id)
+            .join(AlbumPost, AlbumPost.post_id == PostPhoto.post_id)
+            .where(
+                PostPhoto.id == photo_id,
+                AlbumPost.post_id == post,
+                AlbumPost.album_id == album_id,
+            )
+        )
+        return photo is not None
+
+    async def list_candidates(
+        self, author_id: UUID, limit: int, offset: int
+    ) -> list[tuple[Post, Album | None]]:
+        if offset > 2**63 - 1:
+            return []
+        rows = await self.session.execute(
+            select(Post, Album)
+            .outerjoin(AlbumPost, AlbumPost.post_id == Post.id)
+            .outerjoin(Album, AlbumPost.album_id == Album.id)
+            .where(Post.author_id == author_id, Post.deleted_at.is_(None))
+            .options(selectinload(Post.photos))
+            .order_by(Post.created_at.desc(), Post.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [(post, album) for post, album in rows]
+
+    async def lock_post_authors(self, post_ids: list[UUID]) -> dict[UUID, UUID]:
+        rows = await self.session.execute(
+            select(Post.id, Post.author_id)
+            .where(Post.id.in_(post_ids), Post.deleted_at.is_(None))
+            .order_by(Post.id)
+            .with_for_update()
+        )
+        return {post_id: author_id for post_id, author_id in rows}
+
+    async def assigned_elsewhere(self, post_ids: list[UUID], album_id: UUID) -> bool:
+        found = await self.session.scalar(
+            select(AlbumPost.post_id)
+            .where(AlbumPost.post_id.in_(post_ids), AlbumPost.album_id != album_id)
+            .limit(1)
+        )
+        return found is not None
 
     async def get_post_author(
         self, post_id: UUID, *, lock: bool = False

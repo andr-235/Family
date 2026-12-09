@@ -1,12 +1,12 @@
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +15,11 @@ from app.core.db import open_db_engine
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoStorage
 from app.models.account import Account
 from app.models.post import Post
+from app.models.post_favorite import PostFavorite
+from app.repositories.favorites import FavoritesRepository
 from app.repositories.posts import PostsRepository
 from app.services.errors import PostForbiddenError, PostNotFoundError
+from app.services.favorites import FavoritesService
 from app.services.posts import PostsService
 from tests.http_helpers import png
 
@@ -27,6 +30,98 @@ from tests.http_helpers import png
     "Requires the disposable PostgreSQL service in GitHub Actions",
 )
 class PostsIntegrationTest(IsolatedAsyncioTestCase):
+    async def test_favorites_are_private_idempotent_and_hide_deleted_posts(
+        self,
+    ) -> None:
+        async with open_db_engine() as engine, engine.connect() as connection:
+            outer = await connection.begin()
+            try:
+                async with AsyncSession(
+                    connection,
+                    expire_on_commit=False,
+                    join_transaction_mode="create_savepoint",
+                ) as session:
+                    await self._exercise_favorites(session)
+            finally:
+                await outer.rollback()
+
+    async def _exercise_favorites(self, session: AsyncSession) -> None:
+        async with session.begin():
+            for role in ("owner", "member"):
+                await session.execute(
+                    insert(Account)
+                    .values(
+                        login=f"favorites-ci-{role}", role=role, password_hash="unused"
+                    )
+                    .on_conflict_do_nothing()
+                )
+            owner = await session.scalar(
+                select(Account.id).where(Account.role == "owner")
+            )
+            member = await session.scalar(
+                select(Account.id).where(Account.role == "member")
+            )
+            assert owner is not None and member is not None
+            first = Post(
+                id=uuid4(), author_id=owner, text="first", created_at=datetime.now(UTC)
+            )
+            second = Post(
+                id=uuid4(),
+                author_id=member,
+                text="second",
+                created_at=datetime.now(UTC),
+            )
+            session.add_all([first, second])
+        favorites = FavoritesService(FavoritesRepository(session), session.begin)
+        await favorites.save(owner, first.id)
+        await favorites.save(owner, first.id)
+        await favorites.save(owner, second.id)
+        await favorites.save(member, second.id)
+        await favorites.remove(member, first.id)
+
+        async with session.begin():
+            # PostgreSQL now() is fixed across all savepoints of this fixture.
+            earlier = await session.get(PostFavorite, (owner, first.id))
+            assert earlier is not None
+            earlier.saved_at -= timedelta(seconds=1)
+            self.assertEqual(
+                set(await favorites.state(owner, [first.id, second.id])),
+                {first.id, second.id},
+            )
+            self.assertEqual(
+                await favorites.state(member, [first.id, second.id]), [second.id]
+            )
+            self.assertEqual(
+                [post.id for post in await favorites.list(owner, 1, 0)], [second.id]
+            )
+            self.assertEqual(
+                [post.id for post in await favorites.list(owner, 1, 1)], [first.id]
+            )
+            second.deleted_at = datetime.now(UTC)
+
+        async with session.begin():
+            self.assertEqual(await favorites.list(member, 20, 0), [])
+            self.assertEqual(
+                await favorites.state(owner, [first.id, second.id]), [first.id]
+            )
+        with self.assertRaises(PostNotFoundError):
+            await favorites.save(member, second.id)
+
+        async with session.begin():
+            second.deleted_at = None
+        async with session.begin():
+            self.assertEqual(
+                [post.id for post in await favorites.list(member, 20, 0)], [second.id]
+            )
+            await session.delete(second)
+        async with session.begin():
+            count = await session.scalar(
+                select(func.count())
+                .select_from(PostFavorite)
+                .where(PostFavorite.post_id == second.id)
+            )
+            self.assertEqual(count, 0)
+
     async def test_persistent_feed_reorder_rollback_and_soft_delete(self) -> None:
         with TemporaryDirectory() as folder:
             storage = PhotoStorage(Path(folder))
@@ -41,6 +136,60 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                         await self._exercise(session, storage)
                 finally:
                     await outer.rollback()
+
+    async def test_memories_use_event_date_or_utc_publication_and_exclude_deleted(
+        self,
+    ) -> None:
+        async with open_db_engine() as engine, engine.connect() as connection:
+            outer = await connection.begin()
+            try:
+                async with AsyncSession(connection) as session:
+                    await session.execute(
+                        text("SET LOCAL TIME ZONE 'America/New_York'")
+                    )
+                    await session.execute(
+                        insert(Account)
+                        .values(
+                            login="memories-ci-owner",
+                            role="owner",
+                            password_hash="unused",
+                        )
+                        .on_conflict_do_nothing()
+                    )
+                    owner = await session.scalar(
+                        select(Account.id).where(Account.role == "owner")
+                    )
+                    assert owner is not None
+                    event, fallback, replaced, deleted, same_year, future = [
+                        Post(id=uuid4(), author_id=owner, text="memory")
+                        for _ in range(6)
+                    ]
+                    event.event_date = date(2024, 2, 29)
+                    event.created_at = datetime(2026, 8, 24, tzinfo=UTC)
+                    fallback.created_at = datetime(2020, 2, 29, 1, tzinfo=UTC)
+                    replaced.created_at = fallback.created_at
+                    replaced.event_date = date(2020, 2, 28)
+                    deleted.created_at = fallback.created_at
+                    deleted.deleted_at = datetime(2026, 8, 25, tzinfo=UTC)
+                    same_year.created_at = datetime(2028, 2, 29, tzinfo=UTC)
+                    future.created_at = datetime(2032, 2, 29, tzinfo=UTC)
+                    session.add_all(
+                        [event, fallback, replaced, deleted, same_year, future]
+                    )
+                    await session.flush()
+
+                    repo = PostsRepository(session)
+                    day = date(2028, 2, 29)
+                    self.assertEqual(
+                        [post.id for post in await repo.list_memories(day, 1, 0)],
+                        [event.id],
+                    )
+                    self.assertEqual(
+                        [post.id for post in await repo.list_memories(day, 20, 1)],
+                        [fallback.id],
+                    )
+            finally:
+                await outer.rollback()
 
     async def _exercise(self, session: AsyncSession, storage: PhotoStorage) -> None:
         async with session.begin():
