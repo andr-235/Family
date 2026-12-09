@@ -6,7 +6,13 @@ from fastapi import APIRouter, Query, Response
 from app.api.dependencies import AlbumsServiceDep, CurrentAccountDep, PostsServiceDep
 from app.api.headers import PRIVATE_NO_STORE
 from app.api.posts import _post_response
-from app.schemas.albums import AlbumAssignment, AlbumCreate, AlbumResponse
+from app.schemas.albums import (
+    AlbumAssignment,
+    AlbumCover,
+    AlbumListItem,
+    AlbumName,
+    AlbumResponse,
+)
 from app.schemas.posts import FeedResponse
 
 router = APIRouter(prefix="/api/v1", tags=["albums"])
@@ -15,15 +21,24 @@ router = APIRouter(prefix="/api/v1", tags=["albums"])
 @router.get("/albums")
 async def list_albums(
     _account: CurrentAccountDep, service: AlbumsServiceDep, response: Response
-) -> list[AlbumResponse]:
+) -> list[AlbumListItem]:
     albums = await service.list()
     response.headers.update(PRIVATE_NO_STORE)
-    return [AlbumResponse(id=album.id, name=album.name) for album in albums]
+    return [
+        AlbumListItem(
+            id=album.id,
+            name=album.name,
+            cover=AlbumCover(post_id=post_id, photo_id=photo_id)
+            if post_id is not None and photo_id is not None
+            else None,
+        )
+        for album, post_id, photo_id in albums
+    ]
 
 
 @router.post("/albums", status_code=201, max_body_size=4 * 1024)
 async def create_album(
-    payload: AlbumCreate,
+    payload: AlbumName,
     _account: CurrentAccountDep,
     service: AlbumsServiceDep,
     response: Response,
@@ -31,6 +46,27 @@ async def create_album(
     album = await service.create(payload.name)
     response.headers.update(PRIVATE_NO_STORE)
     return AlbumResponse(id=album.id, name=album.name)
+
+
+@router.patch("/albums/{album_id}", max_body_size=4 * 1024)
+async def rename_album(
+    album_id: UUID,
+    payload: AlbumName,
+    _account: CurrentAccountDep,
+    service: AlbumsServiceDep,
+    response: Response,
+) -> AlbumResponse:
+    album = await service.rename(album_id, payload.name)
+    response.headers.update(PRIVATE_NO_STORE)
+    return AlbumResponse(id=album.id, name=album.name)
+
+
+@router.delete("/albums/{album_id}", status_code=204)
+async def delete_album(
+    album_id: UUID, _account: CurrentAccountDep, service: AlbumsServiceDep
+) -> Response:
+    await service.delete(album_id)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
 
 
 @router.get("/albums/{album_id}/posts")

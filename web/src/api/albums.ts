@@ -1,7 +1,7 @@
 import { api, bearerHeaders } from './client'
 import type { Post } from './posts'
 
-export type Album = { id: string; name: string }
+export type Album = { id: string; name: string; cover?: { post_id: string; photo_id: string } | null }
 
 export async function listAlbums(token: string, signal: AbortSignal) {
   const { data } = await api.get<Album[]>('/albums', {
@@ -15,6 +15,17 @@ export async function createAlbum(token: string, name: string, signal: AbortSign
     headers: bearerHeaders(token), signal,
   })
   return data
+}
+
+export async function renameAlbum(token: string, albumId: string, name: string, signal: AbortSignal) {
+  const { data } = await api.patch<Album>(`/albums/${encodeURIComponent(albumId)}`, { name }, {
+    headers: bearerHeaders(token), signal,
+  })
+  return data
+}
+
+export async function deleteAlbum(token: string, albumId: string, signal: AbortSignal) {
+  await api.delete(`/albums/${encodeURIComponent(albumId)}`, { headers: bearerHeaders(token), signal })
 }
 
 export async function getAlbumPosts(token: string, albumId: string, offset: number, signal: AbortSignal) {
