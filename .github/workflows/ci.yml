@@ -127,9 +127,8 @@ jobs:
         run: |
           docker exec --env PGPASSWORD="$POSTGRES_PASSWORD" "$DB_CONTAINER" \
             createdb -h 127.0.0.1 -U "$POSTGRES_USER" "$POSTGRES_DB"
-          uv run --no-sync alembic upgrade head
 
-      - name: Test HTTP API and CORS
+      - name: Test HTTP API startup migrations and CORS
         env:
           POSTGRES_DB: family_http_ci
           CORS_ALLOWED_ORIGINS: '["https://family.example"]'

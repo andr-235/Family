@@ -29,8 +29,16 @@ async def run_async_migrations() -> None:
             await connection.run_sync(run_migrations)
 
 
+def run_online_migrations() -> None:
+    connection = context.config.attributes.get("connection")
+    if connection is None:
+        # Psycopg needs a selector loop on Windows.
+        asyncio.run(run_async_migrations(), loop_factory=asyncio.SelectorEventLoop)
+    else:
+        run_migrations(connection)
+
+
 if context.is_offline_mode():
     run_migrations()
 else:
-    # Psycopg needs a selector loop on Windows.
-    asyncio.run(run_async_migrations(), loop_factory=asyncio.SelectorEventLoop)
+    run_online_migrations()
