@@ -15,6 +15,8 @@ from app.api.memories import router as memories_router
 from app.api.middleware import log_request
 from app.api.posts import router as posts_router
 from app.api.profiles import router as profiles_router
+from app.api.search import router as search_router
+from app.api.storage import router as storage_router
 from app.api.whats_new import router as whats_new_router
 from app.core.config import CorsSettings
 from app.core.lifespan import lifespan
@@ -32,6 +34,8 @@ app.include_router(favorites_router)
 app.include_router(exports_router)
 app.include_router(memories_router)
 app.include_router(whats_new_router)
+app.include_router(search_router)
+app.include_router(storage_router)
 install_post_errors(app)
 app.middleware("http")(log_request)
 app.add_middleware(
