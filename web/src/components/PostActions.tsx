@@ -1,5 +1,6 @@
 import { Download, Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
+import type { ReactNode } from 'react'
 import { usePostZip } from '../hooks/usePostZip'
 import { Button } from './Button'
 import './PostActions.css'
@@ -10,12 +11,13 @@ type Props = {
   pinned: boolean
   onPin: () => void
   onAlbum?: () => void
+  favorite?: ReactNode
   zip?: { token: string; postId: string }
   onEdit?: () => void
   onDelete?: () => void
 }
 
-export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, onEdit, onDelete }: Props) {
+export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, favorite, onEdit, onDelete }: Props) {
   const { download, downloading } = usePostZip()
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
@@ -59,6 +61,7 @@ export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, onEdi
             {pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />}
             {pinned ? 'Открепить' : 'Закрепить'}
           </Button>
+          {favorite}
           {onAlbum && <Button variant="plain" disabled={busy} onClick={() => {
             if (menu.current) menu.current.open = false
             trigger.current?.focus()

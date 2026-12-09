@@ -1,4 +1,4 @@
-import { ChevronLeft, FolderOpen, Pencil, Trash2 } from 'lucide-react'
+import { ChevronLeft, FolderOpen, Image, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Account } from '../api/auth'
 import type { Album } from '../api/albums'
@@ -6,26 +6,34 @@ import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { useAlbumPosts, useAlbums } from '../hooks/useAlbums'
 import { usePostPhoto } from '../hooks/usePostPhoto'
+import { AlbumContentsDialog } from './AlbumContentsDialog'
 import { PostCard } from './PostCard'
 import './Albums.css'
 
-type Props = { token: string; account: Account; onBack: () => void }
+type Props = { token: string; account: Account; onBack: () => void; initialAlbumId?: string }
 
 type AlbumPostsProps = Props & {
   album: Album
   saving: boolean
   onRename: (name: string) => Promise<boolean>
   onRemove: () => Promise<boolean>
+  onRefresh: () => void
 }
 
-function AlbumPosts({ token, account, album, onBack, saving, onRename, onRemove }: AlbumPostsProps) {
+function AlbumPosts({ token, account, album, onBack, initialAlbumId, saving, onRename, onRemove, onRefresh }: AlbumPostsProps) {
   const { page, offset, previous, next, retry } = useAlbumPosts(token, album.id)
-  const [action, setAction] = useState<'rename' | 'delete' | null>(null)
+  const [action, setAction] = useState<'rename' | 'delete' | 'cover' | 'add' | null>(null)
 
   return (
     <main>
-      <PageHeader title={album.name} leading={<Back onBack={onBack} label="Назад к альбомам" />} />
+      <PageHeader title={album.name} leading={<Back onBack={onBack} label={initialAlbumId ? 'Назад в ленту' : 'Назад к альбомам'} />} />
       <div className="album-tools">
+        <Button variant="plain" className="family-profile-link" onClick={() => setAction('add')}>
+          <Plus size={16} aria-hidden="true" /> Добавить записи
+        </Button>
+        <Button variant="plain" className="family-profile-link" onClick={() => setAction('cover')}>
+          <Image size={16} aria-hidden="true" /> Обложка
+        </Button>
         <Button variant="plain" className="family-profile-link" onClick={() => setAction('rename')}>
           <Pencil size={16} aria-hidden="true" /> Переименовать
         </Button>
@@ -33,7 +41,10 @@ function AlbumPosts({ token, account, album, onBack, saving, onRename, onRemove 
           <Trash2 size={16} aria-hidden="true" /> Удалить альбом
         </Button>
       </div>
-      {action && <AlbumAction action={action} album={album} saving={saving}
+      {(action === 'add' || action === 'cover') && <AlbumContentsDialog mode={action}
+        token={token} albumId={album.id} onClose={() => setAction(null)}
+        onSaved={() => { onRefresh(); if (action === 'add') retry() }} />}
+      {(action === 'rename' || action === 'delete') && <AlbumAction action={action} album={album} saving={saving}
         onClose={() => setAction(null)} onSave={action === 'rename' ? onRename : onRemove} />}
       {page === null && <p role="status">Загружаем записи…</p>}
       {page === 'error' && <div className="albums-state">
@@ -44,7 +55,7 @@ function AlbumPosts({ token, account, album, onBack, saving, onRename, onRemove 
         {page.items.map((post) => <PostCard key={post.id} post={post} token={token}
           accountId={account.id} author={post.author_id === account.id ? account.login : 'Участник семьи'} />)}
         {page.items.length === 0 && <p className="albums-state">
-          {offset ? 'Других записей нет.' : 'Альбом пуст. Добавь свою запись через меню в ленте.'}
+          {offset ? 'Других записей нет.' : 'Альбом пуст. Добавь свои записи кнопкой выше.'}
         </p>}
         <div className="albums-pages">
           {offset > 0 && <Button variant="plain" className="family-profile-link" onClick={previous}>Назад</Button>}
@@ -97,7 +108,7 @@ function AlbumAction({ action, album, saving, onClose, onSave }: {
 }
 
 function AlbumCover({ token, cover }: { token: string; cover: NonNullable<Album['cover']> }) {
-  const { frame, photo } = usePostPhoto<HTMLSpanElement>(token, cover.post_id, cover.photo_id)
+  const { frame, photo } = usePostPhoto<HTMLSpanElement>(token, cover.post_id, cover.photo_id, 'preview')
 
   return (
     <span ref={frame} className="album-cover" aria-hidden="true">
@@ -113,18 +124,19 @@ function Back({ onBack, label }: { onBack: () => void; label: string }) {
   </Button>
 }
 
-export function Albums({ token, account, onBack }: Props) {
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const { result, name, setName, saving, add, rename, remove, retry } = useAlbums(token)
+export function Albums({ token, account, onBack, initialAlbumId }: Props) {
+  const [selectedId, setSelectedId] = useState<string | null>(initialAlbumId ?? null)
+  const { result, name, setName, saving, add, rename, remove, refresh, retry } = useAlbums(token)
   const selected = Array.isArray(result) ? result.find((album) => album.id === selectedId) : undefined
 
   if (selected) return <AlbumPosts key={selected.id} token={token} account={account}
-    album={selected} saving={saving} onBack={() => setSelectedId(null)}
+    album={selected} initialAlbumId={initialAlbumId} saving={saving} onRefresh={refresh}
+    onBack={initialAlbumId ? onBack : () => setSelectedId(null)}
     onRename={(title) => rename(selected.id, title)} onRemove={() => remove(selected.id)} />
 
   return (
     <main>
-      <PageHeader title="Альбомы" leading={<Back onBack={onBack} label="Назад в профиль" />} />
+      <PageHeader title="Альбомы" leading={<Back onBack={onBack} label={initialAlbumId ? 'Назад в ленту' : 'Назад в профиль'} />} />
       {result === null && <p role="status">Загружаем альбомы…</p>}
       {result === 'error' && <div className="albums-state">
         <p role="alert">Не удалось загрузить альбомы.</p>

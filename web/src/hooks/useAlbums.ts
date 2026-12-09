@@ -69,7 +69,7 @@ export function useAlbums(token: string) {
     }, 'Не удалось удалить альбом.')
   }
 
-  return { result, name, setName, saving, add, rename, remove, retry: () => { setResult(null); setAttempt(attempt + 1) } }
+  return { result, name, setName, saving, add, rename, remove, refresh: () => setAttempt((value) => value + 1), retry: () => { setResult(null); setAttempt(attempt + 1) } }
 }
 
 export function useAlbumPosts(token: string, albumId: string) {

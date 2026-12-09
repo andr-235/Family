@@ -27,3 +27,10 @@
 .albums-state { color: #bfb6c8; margin: 22px 0; }
 .album-dialog select { margin-bottom: 12px; }
 .album-dialog .album-dialog-save { min-height: 44px; padding: 6px 12px; }
+
+.album-contents fieldset { border: 0; padding: 0; margin: 14px 0; min-width: 0; }
+.album-contents .album-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 4px 0; }
+.album-choice input { flex: 0 0 auto; accent-color: #b97fdc; }
+.album-choice .album-cover { width: 42px; height: 42px; flex-basis: 42px; }
+.album-choice small { display: block; color: #bfb6c8; }
+.album-choice > span { min-width: 0; overflow-wrap: anywhere; }

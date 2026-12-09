@@ -1,4 +1,5 @@
 .new-post { display: grid; gap: 20px; margin-top: 34px; }
+.new-post-heif { display: grid; place-items: center; width: 100%; height: 100%; font-size: .75rem; }
 .new-post-photos {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -120,6 +121,11 @@
   color-scheme: dark;
   font: inherit;
 }
+
+.new-post-upload { display: grid; gap: 8px; color: #dec7f3; font-size: 0.875rem; }
+.new-post-upload-label { display: flex; justify-content: space-between; gap: 8px; }
+.new-post-upload progress { width: 100%; height: 8px; accent-color: #b7a3e8; }
+.new-post-submit-error { margin: 0; color: #ffd1d6; font-size: 0.875rem; }
 
 .new-post-draft {
   display: flex;

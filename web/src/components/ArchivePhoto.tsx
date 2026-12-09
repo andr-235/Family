@@ -10,7 +10,7 @@ type Props = {
 }
 
 export function ArchivePhoto({ token, postId, photoId, label, onOpen }: Props) {
-  const { frame, photo } = usePostPhoto(token, postId, photoId)
+  const { frame, photo } = usePostPhoto(token, postId, photoId, 'preview')
   return (
     <div ref={frame}>
       <button type="button" className="archive-photo" aria-label={label}

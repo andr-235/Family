@@ -4,7 +4,7 @@ import type { Album } from '../api/albums'
 
 type Content = { albums: Album[]; current: string }
 
-export function usePostAlbum(token: string, postId: string, onSaved: () => void) {
+export function usePostAlbum(token: string, postId: string, onSaved: (album: Album | undefined) => void) {
   const [data, setData] = useState<Content | 'error' | null>(null)
   const [choice, setChoice] = useState('')
   const [saving, setSaving] = useState(false)
@@ -37,7 +37,7 @@ export function usePostAlbum(token: string, postId: string, onSaved: () => void)
     setFailedSave(false)
     try {
       await setPostAlbum(token, postId, choice || null, controller.signal)
-      if (!controller.signal.aborted) onSaved()
+      if (!controller.signal.aborted) onSaved(data.albums.find((album) => album.id === choice))
     } catch {
       if (!controller.signal.aborted) setFailedSave(true)
     } finally {

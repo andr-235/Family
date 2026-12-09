@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
+import type { Album } from '../api/albums'
 import { Button } from '../components/Button'
 import { usePostAlbum } from '../hooks/usePostAlbum'
 import './Albums.css'
 
-type Props = { token: string; postId: string; onClose: () => void }
+type Props = { token: string; postId: string; onClose: () => void; onSaved: (album: Album | undefined) => void }
 
-export function PostAlbumDialog({ token, postId, onClose }: Props) {
-  const { data, choice, setChoice, saving, failedSave, save, retry } = usePostAlbum(token, postId, onClose)
+export function PostAlbumDialog({ token, postId, onClose, onSaved }: Props) {
+  const { data, choice, setChoice, saving, failedSave, save, retry } = usePostAlbum(token, postId, (album) => { onSaved(album); dialog.current?.close() })
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
 

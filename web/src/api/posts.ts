@@ -1,8 +1,10 @@
 import { api, bearerHeaders } from './client'
+import type { Album } from './albums'
 
-export type Photo = { id: string; position: number; url: string; sha256: string | null }
+export type Photo = { id: string; position: number; url: string; sha256: string | null; content_type: string }
 export type Post = {
   id: string
+  album?: Album
   author_id: string
   text: string | null
   event_date: string | null
@@ -23,7 +25,7 @@ export type DeletedPost = {
   photo_count: number
 }
 
-type FeedPage = { items: Post[]; limit: number; offset: number }
+export type FeedPage = { items: Post[]; limit: number; offset: number; albums_by_post?: Record<string, Album> }
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
@@ -32,13 +34,14 @@ function postPath(postId: string) {
   return `/posts/${postId}`
 }
 
-export async function getPosts(token: string, offset: number, signal: AbortSignal, { pinFirst = false, archive = false } = {}) {
+export async function getPosts(token: string, offset: number, signal: AbortSignal, { pinFirst = false, archive = false, archiveMonth = '' } = {}) {
   const { data } = await api.get<FeedPage>('/posts', {
-    params: { limit: 20, offset, pin_first: pinFirst || undefined, archive: archive || undefined },
+    params: { limit: 20, offset, pin_first: pinFirst || undefined, archive: archive || undefined, archive_month: archiveMonth || undefined },
     headers: bearerHeaders(token),
     signal,
   })
-  return data
+  const albums = data.albums_by_post
+  return albums ? { ...data, items: data.items.map((post) => ({ ...post, album: albums[post.id] })) } : data
 }
 
 export async function getPost(token: string, postId: string, signal: AbortSignal) {
@@ -102,13 +105,36 @@ export async function getPostPhoto(token: string, postId: string, photoId: strin
     responseType: 'blob',
     signal,
   })
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(data.type)) {
+  if (!['image/jpeg', 'image/png', 'image/webp', 'image/heif', 'image/heic'].includes(data.type)) {
     throw new Error('Неподдерживаемый тип фото')
   }
   return data
 }
 
-export async function createPost(token: string, text: string, photos: File[], signal: AbortSignal, eventDate?: string) {
+export async function getPostPhotoDisplay(token: string, postId: string, photoId: string, signal: AbortSignal) {
+  if (!uuid.test(photoId)) throw new Error('Некорректный адрес фото')
+  const { data } = await api.get<Blob>(`${postPath(postId)}/photos/${photoId}/display`, {
+    headers: bearerHeaders(token), responseType: 'blob', signal,
+  })
+  if (data.type !== 'image/jpeg') throw new Error('Неподдерживаемый тип фото')
+  return data
+}
+
+export async function getPostPhotoPreview(token: string, postId: string, photoId: string, signal: AbortSignal) {
+  if (!uuid.test(photoId)) throw new Error('Некорректный адрес фото')
+  const { data } = await api.get<Blob>(`${postPath(postId)}/photos/${photoId}/preview`, {
+    headers: bearerHeaders(token),
+    responseType: 'blob',
+    signal,
+  })
+  if (data.type !== 'image/jpeg') throw new Error('Не удалось получить превью фото')
+  return data
+}
+
+export async function createPost(
+  token: string, text: string, photos: File[], signal: AbortSignal,
+  eventDate?: string, onUploadProgress?: (loaded: number, total?: number) => void,
+) {
   const form = new FormData()
   if (text) form.append('text', text)
   if (eventDate) form.append('event_date', eventDate)
@@ -117,12 +143,13 @@ export async function createPost(token: string, text: string, photos: File[], si
     headers: bearerHeaders(token),
     timeout: 120_000,
     signal,
+    onUploadProgress: onUploadProgress && (({ loaded, total }) => onUploadProgress(loaded, total)),
   })
 }
 
 export async function updatePost(
   token: string, postId: string, text: string | undefined, photos: (File | { id: string })[] | undefined,
-  signal: AbortSignal, eventDate?: string,
+  signal: AbortSignal, eventDate?: string, onUploadProgress?: (loaded: number, total?: number) => void,
 ) {
   const form = new FormData()
   if (text !== undefined) form.append('text', text)
@@ -140,6 +167,7 @@ export async function updatePost(
     headers: bearerHeaders(token),
     timeout: 120_000,
     signal,
+    onUploadProgress: onUploadProgress && (({ loaded, total }) => onUploadProgress(loaded, total)),
   })
 }
 

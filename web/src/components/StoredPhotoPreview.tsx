@@ -3,7 +3,7 @@ import { usePostPhoto } from '../hooks/usePostPhoto'
 type Props = { token: string; postId: string; photoId: string; alt: string }
 
 export function StoredPhotoPreview({ token, postId, photoId, alt }: Props) {
-  const { frame, photo } = usePostPhoto(token, postId, photoId)
+  const { frame, photo } = usePostPhoto(token, postId, photoId, 'preview')
 
   return (
     <div className="stored-photo-preview" ref={frame}>

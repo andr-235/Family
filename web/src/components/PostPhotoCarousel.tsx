@@ -1,7 +1,9 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { Photo } from '../api/posts'
 import { usePhotoCarousel } from '../hooks/usePhotoCarousel'
 import { usePhotoSwipe } from '../hooks/usePhotoSwipe'
+import { PhotoViewer } from './PhotoViewer'
 import { PostPhoto } from './PostPhoto'
 import './PostPhotoCarousel.css'
 
@@ -9,6 +11,8 @@ type Props = { postId: string; photos: Photo[]; token: string; initialPhotoId?: 
 
 export function PostPhotoCarousel({ postId, photos, token, initialPhotoId }: Props) {
   const { index, frames, pending, failed, move, settle } = usePhotoCarousel(photos, initialPhotoId)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [viewing, setViewing] = useState<number | null>(null)
   const count = photos.length
   const swipe = usePhotoSwipe(count > 1, move)
   const controls = [
@@ -17,13 +21,21 @@ export function PostPhotoCarousel({ postId, photos, token, initialPhotoId }: Pro
   ]
   if (count === 0) return null
 
+  function moveViewer(step: number) {
+    setViewing((current) => current !== null && photos[current + step] ? current + step : current)
+  }
+
   return (
     <div className="feed-carousel">
       <div className="feed-photo-stack" data-swipe={count > 1 ? true : undefined} {...swipe}>
         {frames.map(({ photo, position, state }) => (
           <PostPhoto key={photo.id} token={token} postId={postId} photoId={photo.id}
             alt={`Фото ${position + 1} из ${count}`} state={state}
-            onResult={(ready) => settle(position, ready)} />
+            onResult={(ready) => settle(position, ready)}
+            onOpen={state === 'current' ? () => {
+              setViewing(position)
+              dialog.current?.showModal()
+            } : undefined} />
         ))}
       </div>
       {count > 1 && (
@@ -41,6 +53,8 @@ export function PostPhotoCarousel({ postId, photos, token, initialPhotoId }: Pro
           ))}
         </>
       )}
+      <PhotoViewer dialog={dialog} token={token} postId={postId} photos={photos} index={viewing}
+        onMove={moveViewer} onClose={() => setViewing(null)} />
       {(pending || failed) && (
         <span className="feed-photo-message" role="status">
           {pending ? 'Загружаем фото…' : 'Не удалось загрузить фото'}
