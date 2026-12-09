@@ -10,6 +10,8 @@ export type Post = {
   hearted: boolean
 }
 
+export type PostComment = { id: string; author_id: string; text: string; created_at: string }
+
 export type DeletedPost = {
   id: string
   text: string | null
@@ -50,6 +52,27 @@ export async function setPostHeart(token: string, postId: string, hearted: boole
     url: `${postPath(postId)}/heart`,
     headers: bearerHeaders(token),
     signal,
+  })
+}
+
+export async function getPostComments(token: string, postId: string, signal: AbortSignal) {
+  const { data } = await api.get<PostComment[]>(`${postPath(postId)}/comments`, {
+    headers: bearerHeaders(token), signal,
+  })
+  return data
+}
+
+export async function createComment(token: string, postId: string, text: string, signal: AbortSignal) {
+  const { data } = await api.post<PostComment>(`${postPath(postId)}/comments`, { text }, {
+    headers: bearerHeaders(token), signal,
+  })
+  return data
+}
+
+export async function deleteComment(token: string, postId: string, commentId: string, signal: AbortSignal) {
+  if (!uuid.test(commentId)) throw new Error('Некорректный адрес комментария')
+  await api.delete(`${postPath(postId)}/comments/${commentId}`, {
+    headers: bearerHeaders(token), signal,
   })
 }
 

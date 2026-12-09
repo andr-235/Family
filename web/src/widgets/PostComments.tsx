@@ -1,0 +1,65 @@
+import { MessageCircle, Send, Trash2 } from 'lucide-react'
+import { useId } from 'react'
+import { Button } from '../components/Button'
+import { usePostComments } from '../hooks/usePostComments'
+import './PostComments.css'
+
+type Props = { postId: string; token: string; accountId: string }
+
+export function PostComments({ postId, token, accountId }: Props) {
+  const panelId = useId()
+  const { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove } =
+    usePostComments(token, postId)
+
+  return (
+    <div className="post-comments">
+      <Button variant="plain" className="post-comments-toggle" aria-controls={panelId}
+        aria-expanded={open} onClick={toggle} disabled={busy}>
+        <MessageCircle size={18} aria-hidden="true" />
+        Комментарии
+      </Button>
+      <section id={panelId} hidden={!open} className="post-comments-panel" aria-label="Комментарии к записи">
+        {open && error && (
+          <div className="post-comments-note">
+            <p role="alert">{error}</p>
+            <Button variant="plain" onClick={retry}>Повторить</Button>
+          </div>
+        )}
+        {open && !error && !items && <p className="post-comments-note" role="status">Загружаем комментарии…</p>}
+        {open && items && (
+          <>
+            {items.length > 0 ? (
+              <ul className="post-comments-list">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <div className="post-comment-content">
+                      <span>{item.author_id === accountId ? 'Ты' : 'Участник семьи'}</span>
+                      <p>{item.text}</p>
+                    </div>
+                    {item.author_id === accountId && (
+                      <Button variant="plain" className="post-comment-delete" aria-label="Удалить свой комментарий"
+                        disabled={busy} onClick={() => void remove(item.id)}>
+                        <Trash2 size={16} aria-hidden="true" />
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="post-comments-note">Пока нет комментариев.</p>}
+            <form className="post-comments-form" onSubmit={(event) => {
+              event.preventDefault()
+              void publish()
+            }}>
+              <textarea aria-label="Текст комментария" placeholder="Написать комментарий…" rows={2}
+                value={draft} maxLength={1000} onChange={(event) => setDraft(event.target.value)} readOnly={busy} />
+              <Button type="submit" className="post-comment-send" aria-label="Отправить комментарий"
+                disabled={busy || !draft.trim()}>
+                <Send size={17} aria-hidden="true" />
+              </Button>
+            </form>
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
