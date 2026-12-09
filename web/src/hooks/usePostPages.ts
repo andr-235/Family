@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getPosts } from '../api/posts'
 import type { Post } from '../api/posts'
 
-export function usePhotoArchive(token: string) {
+export function usePostPages(token: string) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [posts, setPosts] = useState<Post[]>([])
@@ -11,18 +11,20 @@ export function usePhotoArchive(token: string) {
 
   useEffect(() => {
     const controller = new AbortController()
+
     void getPosts(token, offset, controller.signal).then(({ items, limit, offset: pageOffset }) => {
       if (controller.signal.aborted) return
       setPosts((previous) => {
         const byId = new Map((offset ? previous : []).map((post) => [post.id, post]))
         for (const post of items) byId.set(post.id, post)
-        return [...byId.values()].filter((post) => post.photos.length > 0)
+        return [...byId.values()]
       })
       setNextOffset(items.length === limit ? pageOffset + items.length : null)
       setStatus('ready')
     }).catch(() => {
       if (!controller.signal.aborted) setStatus('error')
     })
+
     return () => controller.abort()
   }, [token, offset, attempt])
 
@@ -38,11 +40,19 @@ export function usePhotoArchive(token: string) {
     setAttempt((value) => value + 1)
   }
 
-  function refreshPost(postId: string, post: Post | null) {
-    setPosts((previous) => previous.flatMap((item) => item.id !== postId
-      ? [item]
-      : post?.photos.length ? [post] : []))
+  function reload() {
+    setPosts([])
+    setNextOffset(null)
+    setStatus('loading')
+    setOffset(0)
+    setAttempt((value) => value + 1)
   }
 
-  return { posts, status, hasMore: nextOffset !== null, showMore, retry, refreshPost }
+  function replacePost(postId: string, post: Post | null) {
+    setPosts((previous) => previous.flatMap((item) => item.id !== postId
+      ? [item]
+      : post ? [post] : []))
+  }
+
+  return { posts, status, hasMore: nextOffset !== null, showMore, retry, reload, replacePost }
 }

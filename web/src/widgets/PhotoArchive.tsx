@@ -5,7 +5,7 @@ import type { Photo, Post } from '../api/posts'
 import { ArchivePhoto } from '../components/ArchivePhoto'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
-import { usePhotoArchive } from '../hooks/usePhotoArchive'
+import { usePostPages } from '../hooks/usePostPages'
 import { ArchivedPost } from './ArchivedPost'
 import './PhotoArchive.css'
 
@@ -18,6 +18,7 @@ const photoDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle
 function groupPhotos(posts: Post[]) {
   const months = new Map<string, { label: string; entries: Entry[] }>()
   for (const post of posts) {
+    if (!post.photos.length) continue
     const date = new Date(post.created_at)
     const key = `${date.getFullYear()}-${date.getMonth() + 1}`
     const month = months.get(key) ?? { label: monthLabel.format(date), entries: [] }
@@ -28,7 +29,7 @@ function groupPhotos(posts: Post[]) {
 }
 
 export function PhotoArchive({ token, account, onBack }: Props) {
-  const { posts, status, hasMore, showMore, retry, refreshPost } = usePhotoArchive(token)
+  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token)
   const [selection, setSelection] = useState<Selection | null>(null)
   const returnTo = useRef<{ top: number; button: HTMLButtonElement } | null>(null)
   const profileBack = useRef<HTMLButtonElement>(null)
@@ -93,7 +94,7 @@ export function PhotoArchive({ token, account, onBack }: Props) {
       {selection && (
         <ArchivedPost key={selection.postId} token={token} account={account}
           postId={selection.postId} photoId={selection.photoId}
-          onBack={() => setSelection(null)} onRefresh={refreshPost} />
+          onBack={() => setSelection(null)} onRefresh={replacePost} />
       )}
     </>
   )
