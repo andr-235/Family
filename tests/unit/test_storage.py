@@ -4,18 +4,20 @@ from unittest.mock import AsyncMock, Mock
 
 from fastapi import FastAPI
 
-from app.api.dependencies import get_auth_service
-from app.api.storage import get_storage_service, router
-from app.repositories.storage import StorageRepository
-from app.services.storage import StorageService
+from app.api.accounts import router
+from app.core.middleware import apply_api_cache_policy
+from app.infrastructure.http.dependencies import get_accounts_service, get_auth_service
+from app.repositories.accounts import AccountsRepository
+from app.services.accounts import AccountsService
 from tests.http_helpers import request
 
 
 class StorageUsageTest(IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.app = FastAPI()
-        self.app.include_router(router)
-        self.repository = Mock(spec_set=StorageRepository)
+        self.app.include_router(router, prefix="/api/v1")
+        self.app.middleware("http")(apply_api_cache_policy)
+        self.repository = Mock(spec_set=AccountsRepository)
         self.repository.original_bytes.return_value = (120, 45, 80)
         auth = AsyncMock()
         auth.current_account.side_effect = {
@@ -23,15 +25,15 @@ class StorageUsageTest(IsolatedAsyncioTestCase):
             "member": SimpleNamespace(role="member"),
         }.get
         self.app.dependency_overrides[get_auth_service] = lambda: auth
-        self.app.dependency_overrides[get_storage_service] = lambda: StorageService(
-            self.repository
+        self.app.dependency_overrides[get_accounts_service] = lambda: AccountsService(
+            self.repository, Mock()
         )
 
     async def test_report_requires_a_valid_session(self) -> None:
         for token in (None, "expired"):
             with self.subTest(token=token):
                 status, _, _ = await request(
-                    self.app, "GET", "/api/v1/storage/usage", bearer=token
+                    self.app, "GET", "/api/v1/me/storage/usage", bearer=token
                 )
                 self.assertEqual(status, 401)
         self.repository.original_bytes.assert_not_awaited()
@@ -40,7 +42,7 @@ class StorageUsageTest(IsolatedAsyncioTestCase):
         for token in ("owner", "member"):
             with self.subTest(token=token):
                 status, headers, data = await request(
-                    self.app, "GET", "/api/v1/storage/usage", bearer=token
+                    self.app, "GET", "/api/v1/me/storage/usage", bearer=token
                 )
                 self.assertEqual(status, 200)
                 self.assertEqual(headers[b"cache-control"], b"private, no-store")

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Post } from '../api/posts'
-import type { FamilyScreen } from '../components/BottomNav'
 
-type Screen = { name: FamilyScreen | 'security' | 'whats-new' | 'memories' | 'deleted' | 'archive' | 'favorites' | 'search' | 'storage' }
+export type FamilyScreen = 'feed' | 'new' | 'profile'
+
+type Screen = { name: FamilyScreen | 'security' | 'memories' | 'archive' | 'favorites' | 'search' | 'storage' }
   | { name: 'albums'; albumId?: string }
   | { name: 'edit'; post: Post }
   | { name: 'linked-post'; postId: string }
@@ -54,9 +55,7 @@ export function useFamilyScreen(linkedPostId?: string) {
     openArchive: () => show({ name: 'archive' }),
     openAlbums: () => show({ name: 'albums' }),
     openAlbumFromFeed: (albumId: string, postId: string) => show({ name: 'albums', albumId }, postId),
-    openDeleted: () => show({ name: 'deleted' }),
     openMemories: () => show({ name: 'memories' }),
-    openWhatsNew: () => show({ name: 'whats-new' }),
     openFavorites: () => show({ name: 'favorites' }),
     openSecurity: () => show({ name: 'security' }),
     openSearch: () => show({ name: 'search' }),

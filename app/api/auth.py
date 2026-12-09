@@ -1,12 +1,7 @@
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Response
 
-from app.api.dependencies import (
-    AuthServiceDep,
-    BearerCredentials,
-    LoginLimiterDep,
-    invalid_session,
-)
-from app.api.headers import PRIVATE_NO_STORE
+from app.infrastructure.http.dependencies import AuthServiceDep, BearerCredentials
+from app.infrastructure.http.errors import SESSION_REQUIRED
 from app.schemas.auth import (
     ActiveSessionResponse,
     ChangePasswordRequest,
@@ -14,12 +9,16 @@ from app.schemas.auth import (
     LoginResponse,
 )
 
-router = APIRouter(prefix="/api/v1/auth")
+router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post(
     "/login",
+    name="sign_in",
+    max_body_size=16 * 1024,
     responses={
+        413: {"description": "Слишком большое тело запроса"},
+        200: {"description": "Выдан токен сессии"},
         401: {"description": "Неверный логин или пароль"},
         429: {
             "description": "Слишком много попыток входа",
@@ -27,94 +26,83 @@ router = APIRouter(prefix="/api/v1/auth")
         },
     },
 )
-async def sign_in(
+async def login(
     payload: LoginRequest,
-    response: Response,
     service: AuthServiceDep,
-    limiter: LoginLimiterDep,
 ) -> LoginResponse:
-    if limiter is not None:
-        retry_after = await limiter.retry_after(payload.login)
-        if retry_after is not None:
-            raise HTTPException(
-                status_code=429,
-                detail="Слишком много попыток входа",
-                headers={"Retry-After": str(retry_after)},
-            )
-
-    result = await service.login(payload.login, payload.password.get_secret_value())
-    if result is None:
-        if limiter is not None:
-            await limiter.record_failure(payload.login)
-        raise HTTPException(
-            status_code=401,
-            detail="Неверный логин или пароль",
-        )
-
-    if limiter is not None:
-        await limiter.reset(payload.login)
-    token, expires_at = result
-    response.headers["Cache-Control"] = "no-store"
+    token, expires_at = await service.login(
+        payload.login, payload.password.get_secret_value()
+    )
     return LoginResponse(access_token=token, expires_at=expires_at)
 
 
 @router.post(
     "/logout",
+    name="sign_out",
     status_code=204,
     response_class=Response,
-    responses={401: {"description": "Нет действующей сессии"}},
+    responses={
+        204: {"description": "Текущая сессия отозвана"},
+        401: {"description": "Нет действующей сессии"},
+    },
 )
-async def sign_out(
+async def logout(
     credentials: BearerCredentials,
     service: AuthServiceDep,
-) -> Response:
-    if not await service.logout(credentials.credentials):
-        raise invalid_session()
-    return Response(status_code=204)
+) -> None:
+    await service.logout(credentials.credentials)
 
 
-@router.get("/sessions")
-async def read_sessions(
-    credentials: BearerCredentials, service: AuthServiceDep, response: Response
-) -> list[ActiveSessionResponse]:
-    active = await service.active_sessions(credentials.credentials)
-    if active is None:
-        raise invalid_session()
-    current_id, sessions = active
-    response.headers.update(PRIVATE_NO_STORE)
-    return [
-        ActiveSessionResponse(
-            id=session_id,
-            created_at=created,
-            expires_at=expires,
-            current=session_id == current_id,
-        )
-        for session_id, created, expires in sessions
-    ]
-
-
-@router.delete("/sessions/others", status_code=204)
-async def sign_out_others(
+@router.get(
+    "/sessions",
+    name="read_sessions",
+    responses={
+        200: {"description": "Активные сессии аккаунта"},
+        401: SESSION_REQUIRED,
+    },
+)
+async def list_sessions(
     credentials: BearerCredentials, service: AuthServiceDep
-) -> Response:
-    if not await service.revoke_other_sessions(credentials.credentials):
-        raise invalid_session()
-    return Response(status_code=204, headers=PRIVATE_NO_STORE)
+) -> list[ActiveSessionResponse]:
+    sessions = await service.active_sessions(credentials.credentials)
+    return [ActiveSessionResponse.model_validate(session) for session in sessions]
 
 
-@router.patch("/password", status_code=204, max_body_size=16 * 1024)
+@router.delete(
+    "/sessions/others",
+    name="sign_out_others",
+    status_code=204,
+    response_class=Response,
+    responses={
+        204: {"description": "Остальные сессии отозваны"},
+        401: SESSION_REQUIRED,
+    },
+)
+async def revoke_other_sessions(
+    credentials: BearerCredentials, service: AuthServiceDep
+) -> None:
+    await service.revoke_other_sessions(credentials.credentials)
+
+
+@router.patch(
+    "/password",
+    status_code=204,
+    response_class=Response,
+    max_body_size=16 * 1024,
+    responses={
+        204: {"description": "Пароль изменён"},
+        401: SESSION_REQUIRED,
+        403: {"description": "Текущий пароль неверен"},
+        413: {"description": "Слишком большое тело запроса"},
+    },
+)
 async def change_password(
     payload: ChangePasswordRequest,
     credentials: BearerCredentials,
     service: AuthServiceDep,
-) -> Response:
-    result = await service.change_password(
+) -> None:
+    await service.change_password(
         credentials.credentials,
         payload.current_password.get_secret_value(),
         payload.new_password.get_secret_value(),
     )
-    if result == "invalid_session":
-        raise invalid_session()
-    if result == "wrong_password":
-        raise HTTPException(403, "Текущий пароль неверен.", headers=PRIVATE_NO_STORE)
-    return Response(status_code=204, headers=PRIVATE_NO_STORE)

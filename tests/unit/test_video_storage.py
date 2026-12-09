@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from app.infrastructure.photo_storage import PhotoStorage
+from app.infrastructure.media_storage import MediaStorage
 from app.infrastructure.video_storage import (
     InvalidVideoError,
     VideoTooLargeError,
@@ -22,7 +22,7 @@ class VideoStorageTest(TestCase):
     def setUp(self) -> None:
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.storage = PhotoStorage(Path(folder.name))
+        self.storage = MediaStorage(Path(folder.name))
 
     def test_mp4_and_webm_under_limits(self) -> None:
         for header, mime, codec in (

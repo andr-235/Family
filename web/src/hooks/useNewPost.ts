@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { toast } from 'sonner'
 import { HttpError } from '../api/client'
-import { createPost, updatePost } from '../api/posts'
-import type { Post } from '../api/posts'
+import { uploadPhoto, type UploadedPhoto } from '../api/photos'
+import { createPost, postPhotos, postVideo, updatePost, type Post } from '../api/posts'
+import { uploadVideo, type UploadedVideo } from '../api/videos'
 import { readPostDraft, savePostDraft } from '../storage/postDraft'
 
 export const photoLimit = 10
@@ -18,8 +19,10 @@ type DraftVideo = File | { id: string } | null
 type UploadState = number | 'unknown' | 'processing' | null
 
 export function useNewPost(token: string, accountId: string, onPublished: (post?: Post) => void, post?: Post) {
-  const [photos, setPhotos] = useState<DraftPhoto[]>(() => post?.photos.map(({ id }) => ({ id })) ?? [])
-  const [video, setVideo] = useState<DraftVideo>(post?.video ?? null)
+  const originalPhotos = useMemo(() => post ? postPhotos(post) : [], [post])
+  const originalVideo = post ? postVideo(post) : null
+  const [photos, setPhotos] = useState<DraftPhoto[]>(() => originalPhotos.map(({ id }) => ({ id })))
+  const [video, setVideo] = useState<DraftVideo>(originalVideo)
   const [text, setText] = useState(post?.text ?? '')
   const [eventDate, setEventDate] = useState(post?.event_date ?? '')
   const [busy, setBusy] = useState(false)
@@ -30,6 +33,8 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
   const latestSave = useRef(0)
   const previews = useRef(new Set<string>())
   const request = useRef<AbortController | null>(null)
+  const staged = useRef(new WeakMap<File, UploadedPhoto>())
+  const stagedVideos = useRef(new WeakMap<File, UploadedVideo>())
 
   useEffect(() => {
     const urls = previews.current
@@ -176,10 +181,10 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
   const changedText = trimmedText !== (post?.text ?? '')
   const changedDate = eventDate !== (post?.event_date ?? '')
   const changedPhotos = Boolean(post && (
-    photos.length !== post.photos.length
-    || photos.some((photo, index) => !('id' in photo) || photo.id !== post.photos[index]?.id)
+    photos.length !== originalPhotos.length
+    || photos.some((photo, index) => !('id' in photo) || photo.id !== originalPhotos[index]?.id)
   ))
-  const changedVideo = video instanceof File || Boolean(post?.video && !video)
+  const changedVideo = video instanceof File || Boolean(originalVideo && !video)
   const canPublish = Boolean((trimmedText || photos.length || video)
     && (!post || changedText || changedPhotos || changedDate || changedVideo))
 
@@ -191,28 +196,62 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
     setBusy(true)
     setSubmitError(null)
     const uploadingVideo = video instanceof File ? video : undefined
-    const hasUploads = Boolean(uploadingVideo || photos.some((photo) => 'file' in photo))
-    setUpload(hasUploads ? 'unknown' : null)
-
-    const onUploadProgress = hasUploads ? (loaded: number, total?: number) => {
-      if (request.current !== controller || controller.signal.aborted || !total || total < 0) return
-      setUpload((current) => current === 'processing' || loaded >= total
-        ? 'processing'
-        : Math.max(typeof current === 'number' ? current : 0, Math.floor(loaded / total * 100)))
-    } : undefined
+    const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
+    const totalBytes = files.reduce((total, file) => total + file.size, uploadingVideo?.size ?? 0)
+    setUpload(totalBytes > 0 ? 'unknown' : null)
+    let sent = 0
+    async function stageFile<T extends { expires_at: string }>(
+      file: File,
+      cache: WeakMap<File, T>,
+      send: (token: string, file: File, signal: AbortSignal,
+        progress: (loaded: number, total?: number) => void) => Promise<T>,
+    ) {
+      let uploaded = cache.get(file)
+      if (!uploaded || !(Date.parse(uploaded.expires_at) > Date.now() + 30_000)) {
+        const offset = sent
+        let active = true
+        try {
+          uploaded = await send(token, file, controller.signal, (loaded, total) => {
+            if (!active || controller.signal.aborted || !total || total <= 0) return
+            const bytes = offset + file.size * Math.min(1, loaded / total)
+            setUpload(bytes >= totalBytes ? 'processing' : Math.floor(bytes / totalBytes * 100))
+          })
+          cache.set(file, uploaded)
+        } finally {
+          active = false
+        }
+      }
+      sent += file.size
+      return uploaded
+    }
 
     try {
+      const photoIds: string[] = []
+      for (const photo of photos) {
+        if ('id' in photo) {
+          photoIds.push(photo.id)
+          continue
+        }
+        const upload = await stageFile(photo.file, staged.current, uploadPhoto)
+        if (controller.signal.aborted) return
+        photoIds.push(upload.photo_id)
+      }
+      let videoId = video && !(video instanceof File) ? video.id : undefined
+      if (uploadingVideo) {
+        const uploaded = await stageFile(uploadingVideo, stagedVideos.current, uploadVideo)
+        videoId = uploaded.video_id
+      }
+      if (controller.signal.aborted) return
+      if (totalBytes > 0) setUpload('processing')
       let updated: Post | undefined
       if (post) {
         updated = await updatePost(
           token, post.id, changedText ? trimmedText : undefined,
-          changedPhotos ? photos.map((photo) => 'file' in photo ? photo.file : photo) : undefined,
-          controller.signal, changedDate ? eventDate : undefined, onUploadProgress,
-          changedVideo ? uploadingVideo ?? null : undefined,
+          changedPhotos || changedVideo ? photoIds : undefined,
+          controller.signal, changedDate ? eventDate : undefined, videoId,
         )
       } else {
-        const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
-        await createPost(token, trimmedText, files, controller.signal, eventDate, onUploadProgress, uploadingVideo)
+        await createPost(token, trimmedText, photoIds, controller.signal, eventDate, videoId)
         if (!(await savePostDraft(accountId, null))) {
           toast.warning('Запись опубликована, но не удалось удалить сохранённый черновик.')
         }
@@ -223,10 +262,16 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
     } catch (error) {
       if (controller.signal.aborted) return
       const status = error instanceof HttpError ? error.status : undefined
-      const retryable = status === undefined || status === 408 || status === 429 || status >= 500
+      const retryMedia = status === 404 && totalBytes > 0
+      if (retryMedia) {
+        staged.current = new WeakMap<File, UploadedPhoto>()
+        stagedVideos.current = new WeakMap<File, UploadedVideo>()
+      }
+      const retryable = retryMedia || status === undefined || status === 408 || status === 429 || status >= 500
       const message = status === 413 ? 'Максимум 20 МБ на файл.'
         : status === 415 ? 'Фото или видео повреждено либо формат не поддерживается.'
         : uploadingVideo && status === 422 ? 'Проверь, что видео длится не больше 30 секунд.'
+        : retryMedia ? 'Запись или одно из вложений недоступны. При повторе файлы загрузятся заново.'
         : post && status === 404 ? 'Эта запись больше недоступна.'
         : post && status === 403 ? 'Эту запись может изменить только автор.'
         : post ? 'Не удалось сохранить изменения. Выбранные фото остались.'

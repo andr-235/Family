@@ -9,7 +9,7 @@ from pydantic_settings import (
 )
 
 
-class _DotEnvSettings(BaseSettings):
+class _EnvAndDotEnvSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -19,18 +19,21 @@ class _DotEnvSettings(BaseSettings):
     )
 
 
-class _FileOnlySettings(_DotEnvSettings):
+class _DotEnvOnlySettings(_EnvAndDotEnvSettings):
     @classmethod
     def settings_customise_sources(
         cls,
-        *args: object,
-        **sources: PydanticBaseSettingsSource,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        del args
-        return (sources["dotenv_settings"],)
+        # Keep the Pydantic hook signature, but do not consult any other source.
+        return (dotenv_settings,)
 
 
-class PostgresSettings(_DotEnvSettings):
+class PostgresSettings(_EnvAndDotEnvSettings):
     model_config = SettingsConfigDict(env_prefix="POSTGRES_")
 
     user: Annotated[str, Field(min_length=1)]
@@ -43,7 +46,7 @@ class PostgresSettings(_DotEnvSettings):
         super().__init__()
 
 
-class AuthSettings(_FileOnlySettings):
+class AuthSettings(_DotEnvOnlySettings):
     model_config = SettingsConfigDict(env_prefix="AUTH_")
 
     session_ttl_hours: Annotated[int, Field(ge=1)]
@@ -52,15 +55,16 @@ class AuthSettings(_FileOnlySettings):
         super().__init__()
 
 
-class RedisSettings(_DotEnvSettings):
+class RedisSettings(_EnvAndDotEnvSettings):
     model_config = SettingsConfigDict(env_prefix="REDIS_")
 
     url: SecretStr | None = None
     login_max_failures: Annotated[int, Field(ge=1)] = 5
     login_window_seconds: Annotated[int, Field(ge=1)] = 300
+    timeout_seconds: Annotated[float, Field(gt=0, le=5)] = 0.25
 
 
-class LoggingSettings(_FileOnlySettings):
+class LoggingSettings(_DotEnvOnlySettings):
     model_config = SettingsConfigDict(env_prefix="LOG_")
 
     level: Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
@@ -77,13 +81,13 @@ HttpOrigin = Annotated[
 ]
 
 
-class CorsSettings(_DotEnvSettings):
+class CorsSettings(_EnvAndDotEnvSettings):
     model_config = SettingsConfigDict(env_prefix="CORS_")
 
     allowed_origins: tuple[HttpOrigin, ...] = ()
 
 
-class InvitationSettings(_FileOnlySettings):
+class InvitationSettings(_DotEnvOnlySettings):
     model_config = SettingsConfigDict(env_prefix="INVITATION_")
 
     public_origin: HttpOrigin
@@ -92,7 +96,13 @@ class InvitationSettings(_FileOnlySettings):
         super().__init__()
 
 
-class MediaSettings(_DotEnvSettings):
+class MaintenanceSettings(_EnvAndDotEnvSettings):
+    model_config = SettingsConfigDict(env_prefix="MAINTENANCE_")
+
+    cleanup_interval_seconds: Annotated[int, Field(ge=1)] = 3600
+
+
+class MediaSettings(_EnvAndDotEnvSettings):
     model_config = SettingsConfigDict(env_prefix="MEDIA_")
 
     root: Path = Path("var/photos")

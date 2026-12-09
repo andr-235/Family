@@ -1,9 +1,9 @@
 from hashlib import sha256
 
-from loguru import logger
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.core.logger import logger
 from app.core.utils.credentials import normalize_login
 
 

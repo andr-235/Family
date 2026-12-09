@@ -1,36 +1,18 @@
-## Дизайн Family
+# Веб-клиент Family
 
-Перед вёрсткой смотри [утверждённый мобильный референс](../docs/design/frontend.md).
+React + TypeScript + Vite. Вёрстку сверяем с [мобильным референсом](../docs/design/frontend.md), запросы — с [контрактом API](../docs/API.md).
 
-# React + TypeScript + Vite
+## Где искать код
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+- `src/components/` — общие элементы интерфейса: кнопки, поля, шапка, аватар. Они не импортируют виджеты.
+- `src/hooks/` — все React-хуки: общие и привязанные к одному экрану. Например, usePhoto.ts загружает фото, а useFeed.ts управляет лентой.
+- `src/widgets/` — экраны и блоки по назначению. `auth` — вход; `invitations` — выдача и принятие ссылки; `shell` — навигация и сборка экранов; `feed` — лента, поиск, избранное и воспоминания; `posts` — карточка и отдельный экран записи, комментарии, медиа и редактор; `archive` — фотоархив; `albums` — альбомы; `profile` — профиль, безопасность и хранилище.
+- `src/api/` — HTTP-клиент и контракты запросов; `src/stores/` — общее состояние приложения; `src/storage/` — браузерное хранилище и связанные утилиты.
 
-Currently, two official plugins are available:
+Один файл `.tsx` содержит один React-компонент или виджет. Дочерние компоненты лежат в отдельных файлах; родитель собирает их через JSX. Компоненты и CSS конкретного раздела лежат рядом в widgets. Хуки не лежат среди виджетов и не импортируют их. Разные состояния одного виджета оформляй условной разметкой в одном возвращаемом дереве. Используй общий `Button` напрямую. В хуки выноси связную логику, например запросы и фильтры поиска, а не каждый обработчик по отдельности.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+React описывает [композицию компонентов](https://react.dev/learn/thinking-in-react) и [переиспользование логики через хуки](https://react.dev/learn/reusing-logic-with-custom-hooks). Разделение на `components`, `hooks` и `widgets` — соглашение Family, а не требование React.
 
-## React Compiler
+## Проверки
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Из корня репозитория: `pnpm --dir web lint` и `pnpm --dir web build`. Браузерные сценарии выполняются в CI.

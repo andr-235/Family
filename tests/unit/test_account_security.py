@@ -5,8 +5,8 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
-from app.api.dependencies import get_auth_service
 from app.core.utils.tokens import hash_token
+from app.infrastructure.http.dependencies import get_auth_service
 from app.repositories.accounts import AccountsRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.auth import AuthService
@@ -115,7 +115,8 @@ class AccountSecurityApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.call("DELETE", "sessions/others", token="fake-expired"))[0], 401
         )
-        self.assertEqual((await self.call("DELETE", "sessions/others"))[0], 204)
+        status, _, body = await self.call("DELETE", "sessions/others")
+        self.assertEqual((status, body), (204, None))
         self.assertEqual(
             (await self.call("GET", "sessions", token="fake-other"))[0], 401
         )

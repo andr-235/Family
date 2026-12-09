@@ -1,6 +1,7 @@
 import os
 from datetime import UTC, date, datetime, timedelta, timezone
 from unittest import IsolatedAsyncioTestCase, skipUnless
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from sqlalchemy import insert, select, text
@@ -9,11 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import open_db_engine
 from app.models.account import Account
-from app.models.album import Album, AlbumPost
+from app.models.album import Album, AlbumMembership
 from app.models.post import Post
-from app.repositories.search import SearchRepository
-from app.schemas.search import SearchQuery
-from app.services.search import SearchService
+from app.repositories.posts import PostsRepository
+from app.services.posts import PostsService
 
 
 @skipUnless(
@@ -99,32 +99,44 @@ class SearchIntegrationTest(IsolatedAsyncioTestCase):
             ],
         )
         await session.execute(
-            insert(AlbumPost),
+            insert(AlbumMembership),
             [
                 {"album_id": album, "post_id": post}
                 for post in (older, boundary, hidden, wildcard, short_match)
             ],
         )
 
-        search = SearchService(SearchRepository(session))
-        filters = SearchQuery(q="городе 10%_ ёлка", album_id=album, limit=1)
-        first = await search.search(filters)
+        search = PostsService(
+            PostsRepository(session), session.begin, Mock(), Mock(), Mock(), Mock()
+        )
+        filters = {
+            "q": "городе 10%_ ёлка",
+            "album_id": album,
+            "limit": 1,
+            "date_from": None,
+            "date_to": None,
+        }
+        first = await search.search(offset=0, **filters)
         self.assertEqual([item.id for item in first.items], [boundary])
-        self.assertEqual(first.items[0].text, "А" * 400)
+        excerpt = first.items[0].text
+        assert excerpt is not None
+        self.assertIn("ЁЛКА 10%_", excerpt)
+        self.assertTrue(excerpt.startswith("…"))
+        self.assertLessEqual(len(excerpt), 150)
         self.assertTrue(first.has_more)
-        second = await search.search(filters.model_copy(update={"offset": 1}))
+        second = await search.search(offset=1, **filters)
         self.assertEqual([item.id for item in second.items], [short_match])
         self.assertTrue(second.has_more)
-        third = await search.search(filters.model_copy(update={"offset": 2}))
+        third = await search.search(offset=2, **filters)
         self.assertEqual([item.id for item in third.items], [older])
         self.assertFalse(third.has_more)
         day = await search.search(
-            SearchQuery(
-                q="ЁЛКА 10%_",
-                date_from=date(2026, 1, 1),
-                date_to=date(2026, 1, 1),
-                album_id=album,
-            )
+            q="ЁЛКА 10%_",
+            date_from=date(2026, 1, 1),
+            date_to=date(2026, 1, 1),
+            album_id=album,
+            limit=20,
+            offset=0,
         )
         self.assertEqual([item.id for item in day.items], [boundary, short_match])
         self.assertEqual(day.items[0].created_at.tzinfo, UTC)

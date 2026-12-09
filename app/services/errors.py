@@ -1,8 +1,30 @@
+class InvalidCredentialsError(Exception):
+    pass
+
+
+class LoginRateLimitError(Exception):
+    def __init__(self, retry_after: int) -> None:
+        super().__init__()
+        self.retry_after = retry_after
+
+
+class InvalidSessionError(Exception):
+    pass
+
+
+class WrongCurrentPasswordError(Exception):
+    pass
+
+
 class InvalidInvitationError(Exception):
     pass
 
 
 class InvitationConflictError(Exception):
+    pass
+
+
+class InvitationSlotTakenError(InvitationConflictError):
     pass
 
 
@@ -18,19 +40,7 @@ class PostForbiddenError(Exception):
     pass
 
 
-class OwnPostHeartError(Exception):
-    pass
-
-
-class PostAlreadyActiveError(Exception):
-    pass
-
-
-class PostRestoreExpiredError(Exception):
-    pass
-
-
-class AlbumAssignmentConflictError(Exception):
+class OwnPostLikeError(Exception):
     pass
 
 
@@ -47,4 +57,12 @@ class CommentNotFoundError(Exception):
 
 
 class CommentForbiddenError(Exception):
+    pass
+
+
+class ArchiveLimitError(Exception):
+    pass
+
+
+class EmptyAlbumError(Exception):
     pass

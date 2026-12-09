@@ -1,12 +1,9 @@
-import { api, bearerHeaders } from './client'
+import { api, authenticated } from './client'
 
 export type Invitation = { invite_url: string; expires_at: string }
 
 export async function issueInvitation(token: string, signal: AbortSignal) {
-  const { data } = await api.post<Invitation>('/invitations', undefined, {
-    headers: bearerHeaders(token),
-    signal,
-  })
+  const { data } = await api.post<Invitation>('/invitations', undefined, authenticated(token, signal))
   return data
 }
 

@@ -1,3 +1,4 @@
+import asyncio
 import os
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
@@ -6,23 +7,33 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import open_db_engine
-from app.infrastructure.photo_storage import InvalidPhotoError, PhotoStorage
+from app.core.maintenance import purge_detached_media
+from app.infrastructure.media_storage import MediaStorage
 from app.models.account import Account
 from app.models.post import Post
 from app.models.post_comment import PostComment
 from app.models.post_favorite import PostFavorite
-from app.repositories.favorites import FavoritesRepository
+from app.repositories.accounts import AccountsRepository
+from app.repositories.albums import AlbumsRepository
+from app.repositories.comments import CommentsRepository
+from app.repositories.likes import LikesRepository
+from app.repositories.photos import PhotosRepository
 from app.repositories.posts import PostsRepository
-from app.repositories.whats_new import WhatsNewRepository
+from app.repositories.videos import VideosRepository
+from app.services.accounts import AccountsService
+from app.services.albums import AlbumsService
+from app.services.comments import CommentsService
 from app.services.errors import PostForbiddenError, PostNotFoundError
-from app.services.favorites import FavoritesService
+from app.services.likes import LikesService
+from app.services.photos import PhotosService, PhotoUploadNotFoundError
 from app.services.posts import PostsService
+from app.services.videos import VideosService
 from tests.http_helpers import png
 
 
@@ -32,6 +43,68 @@ from tests.http_helpers import png
     "Requires the disposable PostgreSQL service in GitHub Actions",
 )
 class PostsIntegrationTest(IsolatedAsyncioTestCase):
+    async def test_comments_read_does_not_wait_for_post_deletion(self) -> None:
+        post_id = uuid4()
+        comment_id = uuid4()
+        async with open_db_engine() as engine:
+            async with AsyncSession(engine) as setup, setup.begin():
+                added_owner = await setup.scalar(
+                    insert(Account)
+                    .values(
+                        login=f"comment-read-ci-{post_id}",
+                        role="owner",
+                        password_hash="unused",
+                    )
+                    .on_conflict_do_nothing()
+                    .returning(Account.id)
+                )
+                author_id = added_owner or await setup.scalar(
+                    select(Account.id).where(Account.role == "owner")
+                )
+                assert author_id is not None
+                now = datetime.now(UTC)
+                setup.add(
+                    Post(id=post_id, author_id=author_id, text="post", created_at=now)
+                )
+                await setup.flush()
+                setup.add(
+                    PostComment(
+                        id=comment_id,
+                        post_id=post_id,
+                        author_id=author_id,
+                        text="comment",
+                        created_at=now,
+                    )
+                )
+
+            try:
+                async with (
+                    AsyncSession(engine) as writer,
+                    AsyncSession(engine, expire_on_commit=False) as reader,
+                ):
+                    comments = CommentsService(CommentsRepository(reader), reader.begin)
+                    async with writer.begin():
+                        await writer.execute(
+                            update(Post)
+                            .where(Post.id == post_id)
+                            .values(deleted_at=datetime.now(UTC))
+                        )
+                        # The read sees the last committed version while the
+                        # write holds its lock, rather than waiting on that lock.
+                        async with asyncio.timeout(5):
+                            rows, next_offset = await comments.list(post_id, 20, 0)
+                        self.assertEqual([row.id for row in rows], [comment_id])
+                        self.assertIsNone(next_offset)
+                    with self.assertRaises(PostNotFoundError):
+                        await comments.list(post_id, 20, 0)
+            finally:
+                async with AsyncSession(engine) as cleanup, cleanup.begin():
+                    await cleanup.execute(delete(Post).where(Post.id == post_id))
+                    if added_owner is not None:
+                        await cleanup.execute(
+                            delete(Account).where(Account.id == added_owner)
+                        )
+
     async def test_favorites_are_private_idempotent_and_hide_deleted_posts(
         self,
     ) -> None:
@@ -73,48 +146,54 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                 text="second",
                 created_at=datetime.now(UTC),
             )
+            unread_from_member = uuid4()
             session.add_all([first, second])
-        favorites = FavoritesService(FavoritesRepository(session), session.begin)
-        await favorites.save(owner, first.id)
-        await favorites.save(owner, first.id)
-        await favorites.save(owner, second.id)
-        await favorites.save(member, second.id)
-        await favorites.remove(member, first.id)
+            await session.flush()
+            session.add(
+                PostComment(
+                    id=unread_from_member,
+                    post_id=second.id,
+                    author_id=member,
+                    text="Comment by member",
+                    created_at=datetime.now(UTC),
+                )
+            )
+        accounts = AccountsService(AccountsRepository(session), session.begin)
+        await accounts.set_favorite(owner, first.id, saved=True)
+        await accounts.set_favorite(owner, first.id, saved=True)
+        await accounts.set_favorite(owner, second.id, saved=True)
+        await accounts.set_favorite(member, second.id, saved=True)
+        await accounts.set_favorite(member, first.id, saved=False)
 
         async with session.begin():
             # PostgreSQL now() is fixed across all savepoints of this fixture.
             earlier = await session.get(PostFavorite, (owner, first.id))
             assert earlier is not None
             earlier.saved_at -= timedelta(seconds=1)
-            self.assertEqual(
-                set(await favorites.state(owner, [first.id, second.id])),
-                {first.id, second.id},
-            )
-            self.assertEqual(
-                await favorites.state(member, [first.id, second.id]), [second.id]
-            )
-            self.assertEqual(
-                [post.id for post in await favorites.list(owner, 1, 0)], [second.id]
-            )
-            self.assertEqual(
-                [post.id for post in await favorites.list(owner, 1, 1)], [first.id]
-            )
+            owner_page = await accounts.favorites_page(owner, limit=1, offset=0)
+            self.assertEqual([post.id for post in owner_page.items], [second.id])
+            next_page = await accounts.favorites_page(owner, limit=1, offset=1)
+            self.assertEqual([post.id for post in next_page.items], [first.id])
+            self.assertEqual(owner_page.items[0].unread_comment_id, unread_from_member)
+            self.assertEqual(owner_page.next_offset, 1)
+            member_page = await accounts.favorites_page(member, limit=1, offset=0)
+            self.assertIsNone(member_page.items[0].unread_comment_id)
             second.deleted_at = datetime.now(UTC)
 
         async with session.begin():
-            self.assertEqual(await favorites.list(member, 20, 0), [])
             self.assertEqual(
-                await favorites.state(owner, [first.id, second.id]), [first.id]
+                (await accounts.favorites_page(member, limit=20, offset=0)).items, []
             )
+            owner_page = await accounts.favorites_page(owner, limit=20, offset=0)
+            self.assertEqual([post.id for post in owner_page.items], [first.id])
         with self.assertRaises(PostNotFoundError):
-            await favorites.save(member, second.id)
+            await accounts.set_favorite(member, second.id, saved=True)
 
         async with session.begin():
             second.deleted_at = None
         async with session.begin():
-            self.assertEqual(
-                [post.id for post in await favorites.list(member, 20, 0)], [second.id]
-            )
+            member_page = await accounts.favorites_page(member, limit=20, offset=0)
+            self.assertEqual([post.id for post in member_page.items], [second.id])
             await session.delete(second)
         async with session.begin():
             count = await session.scalar(
@@ -124,9 +203,9 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
             )
             self.assertEqual(count, 0)
 
-    async def test_persistent_feed_reorder_rollback_and_soft_delete(self) -> None:
+    async def test_persistent_feed_reorder_rollback_and_delete(self) -> None:
         with TemporaryDirectory() as folder:
-            storage = PhotoStorage(Path(folder))
+            storage = MediaStorage(Path(folder))
             async with open_db_engine() as engine, engine.connect() as connection:
                 outer = await connection.begin()
                 try:
@@ -139,7 +218,7 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                 finally:
                     await outer.rollback()
 
-    async def test_whats_new_is_private_and_only_advances_posts_seen(self) -> None:
+    async def test_mark_posts_seen_is_private_and_monotonic(self) -> None:
         now = datetime.now(UTC)
         async with open_db_engine() as engine, engine.connect() as connection:
             outer = await connection.begin()
@@ -149,7 +228,7 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                         await session.execute(
                             insert(Account)
                             .values(
-                                login=f"whats-new-{role}",
+                                login=f"posts-seen-{role}",
                                 role=role,
                                 password_hash="unused",
                                 created_at=now - timedelta(days=3),
@@ -220,27 +299,23 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                     )
                     await session.flush()
 
-                    repo = WhatsNewRepository(session)
-                    self.assertEqual(
-                        [post.id for post in await repo.posts(owner, 20)],
-                        [foreign.id, older.id],
-                    )
-                    self.assertEqual(
-                        [comment.id for comment in await repo.comments(owner, 20)],
-                        [unread.id],
-                    )
+                    repo = AccountsRepository(session)
                     self.assertFalse(await repo.mark_posts_seen(owner, own.id))
                     self.assertFalse(await repo.mark_posts_seen(owner, hidden.id))
                     self.assertTrue(await repo.mark_posts_seen(owner, foreign.id))
                     self.assertTrue(await repo.mark_posts_seen(owner, older.id))
-                    self.assertEqual(await repo.posts(owner, 20), [])
-                    self.assertEqual(
-                        [post.id for post in await repo.posts(member, 20)], [own.id]
+                    seen = dict(
+                        (
+                            await session.execute(
+                                select(Account.id, Account.posts_seen_at)
+                            )
+                        )
+                        .tuples()
+                        .all()
                     )
-                    self.assertEqual(
-                        [comment.id for comment in await repo.comments(owner, 20)],
-                        [unread.id],
-                    )
+                    self.assertEqual(seen[owner], now)
+                    self.assertIsNone(seen[member])
+                    self.assertFalse(unread.read_by_other)
             finally:
                 await outer.rollback()
 
@@ -298,7 +373,7 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
             finally:
                 await outer.rollback()
 
-    async def _exercise(self, session: AsyncSession, storage: PhotoStorage) -> None:
+    async def _exercise(self, session: AsyncSession, storage: MediaStorage) -> None:
         async with session.begin():
             await session.execute(
                 insert(Account)
@@ -318,26 +393,43 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
             )
         assert author_id is not None and member_id is not None
         repo = PostsRepository(session)
-        service = PostsService(repo, storage, session.begin)
+        photos = PhotosService(PhotosRepository(session), storage, session.begin)
+        service = PostsService(
+            repo,
+            session.begin,
+            photos,
+            VideosService(VideosRepository(session), storage, session.begin),
+            AlbumsService(AlbumsRepository(session), session.begin, repo),
+            CommentsRepository(session),
+        )
 
         with BytesIO(png("red")) as red, BytesIO(png("blue")) as blue:
-            post = await service.create(author_id, "caption", [red, blue])
+            ids = [(await photos.upload(author_id, image)).id for image in (red, blue)]
+        post = await service.create(author_id, "caption", ids)
         post_id = post.id
-        first, second = [photo.id for photo in post.photos]
+        first, second = [attachment.id for attachment in post.attachments]
         other = await service.create(author_id, "second", [])
         other_id = other.id
-        for _ in range(2):
-            await service.set_heart(post_id, member_id, enabled=True)
+        likes = LikesService(LikesRepository(session), session.begin)
+        await likes.change(post_id, member_id, "like")
+        await likes.change(post_id, member_id, "like")
+        await likes.change(post_id, member_id, "wow")
         session.expunge_all()
         async with session.begin():
-            self.assertEqual((await service.get(post_id)).hearted_by, member_id)
+            post_row = await repo.get_visible(post_id)
+            assert post_row is not None
+            loaded = post_row.likes
+            self.assertEqual(
+                [(item.account_id, item.type) for item in loaded], [(member_id, "wow")]
+            )
         for _ in range(2):
-            await service.set_heart(post_id, member_id, enabled=False)
+            await likes.change(post_id, member_id, None)
         session.expunge_all()
         async with session.begin():
-            post = await service.get(post_id)
-            other = await service.get(other_id)
-            self.assertIsNone(post.hearted_by)
+            post = await repo.get_visible(post_id)
+            other = await repo.get_visible(other_id)
+            assert post is not None and other is not None
+            self.assertEqual(post.likes, [])
         tied_at = datetime.now(UTC)
         async with session.begin():
             post.created_at = other.created_at = tied_at
@@ -349,7 +441,10 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
 
         with self.assertRaises(PostForbiddenError):
             await service.delete(post_id, uuid4())
-        await service.edit(post_id, author_id, None, [second, first], [])
+        edited = await service.edit(post_id, author_id, None, [second, first])
+        self.assertEqual(
+            [attachment.id for attachment in edited.attachments], [second, first]
+        )
         async with session.begin():
             # The savepoint fixture doesn't commit the outer transaction.
             await session.execute(
@@ -359,41 +454,45 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                 text("SET CONSTRAINTS uq_post_photos_position DEFERRED")
             )
         session.expunge_all()
-        with BytesIO(png()) as valid, BytesIO(b"bad") as invalid:
-            with self.assertRaises(InvalidPhotoError):
-                await service.edit(
-                    post_id, author_id, "failed", [0, 1], [valid, invalid]
-                )
+        with self.assertRaises(PhotoUploadNotFoundError):
+            await service.edit(post_id, author_id, "failed", [uuid4()])
 
         async with session.begin():
-            loaded = await service.get(post_id)
-            self.assertEqual([photo.id for photo in loaded.photos], [second, first])
+            loaded = await service.get(post_id, author_id)
+            self.assertEqual(
+                [attachment.id for attachment in loaded.attachments], [second, first]
+            )
             self.assertEqual(loaded.text, "caption")
-            old_path, _ = await service.photo(post_id, first)
-            self.assertTrue(old_path.is_file())
+        old_path, _ = await photos.original(author_id, first)
+        self.assertTrue(old_path.is_file())
         self.assertEqual(len(list(storage.root.iterdir())), 2)
         with BytesIO(png()) as image, self.assertRaises(IntegrityError):
-            await service.create(uuid4(), "invalid author", [image])
+            await photos.upload(uuid4(), image)
         self.assertEqual(len(list(storage.root.iterdir())), 2)
 
-        await service.edit(post_id, author_id, None, [second], [])
+        await service.edit(post_id, author_id, None, [second])
         self.assertFalse(old_path.exists())
+        with self.assertRaises(PhotoUploadNotFoundError):
+            await photos.original(author_id, first)
         async with session.begin():
-            with self.assertRaises(PostNotFoundError):
-                await service.photo(post_id, first)
+            cleanup = await repo.lock_media_cleanup(50)
+            self.assertEqual(len(cleanup), 1)
+            self.assertFalse(cleanup[0].is_video)
+            self.assertEqual(cleanup[0].size_bytes, len(png()))
+        await purge_detached_media(session, repo, storage)
+        async with session.begin():
+            self.assertEqual(await repo.lock_media_cleanup(50), [])
 
         await service.delete(post_id, author_id)
         self.assertEqual(await self._feed_ids(session, service), [other.id])
+        with self.assertRaises(PhotoUploadNotFoundError):
+            await photos.original(author_id, second)
         async with session.begin():
-            with self.assertRaises(PostNotFoundError):
-                await service.photo(post_id, second)
-            deleted = await session.get(Post, post_id)
-            assert deleted is not None and deleted.deleted_at is not None
-            self.assertGreater(deleted.deleted_at, tied_at - timedelta(seconds=1))
-        self.assertEqual(len(list(storage.root.iterdir())), 1)
+            self.assertIsNone(await session.get(Post, post_id))
+        self.assertEqual(list(storage.root.iterdir()), [])
 
     async def _feed_ids(
         self, session: AsyncSession, service: PostsService
     ) -> list[UUID]:
         async with session.begin():
-            return [post.id for post in await service.list(20, 0)]
+            return [post.id for post in await service.posts.list_visible(20, 0)]

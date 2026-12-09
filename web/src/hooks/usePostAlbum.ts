@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { getPostAlbum, listAlbums, setPostAlbum } from '../api/albums'
+import { listAlbums } from '../api/albums'
+import { getPost, updatePostAlbum } from '../api/posts'
 import type { Album } from '../api/albums'
 
 type Content = { albums: Album[]; current: string }
@@ -16,11 +17,12 @@ export function usePostAlbum(token: string, postId: string, onSaved: (album: Alb
     const controller = new AbortController()
     void Promise.all([
       listAlbums(token, controller.signal),
-      getPostAlbum(token, postId, controller.signal),
-    ]).then(([albums, current]) => {
+      getPost(token, postId, controller.signal),
+    ]).then(([albums, post]) => {
       if (controller.signal.aborted) return
-      setData({ albums, current: current ?? '' })
-      setChoice(current ?? '')
+      const current = post.album_id ?? ''
+      setData({ albums, current })
+      setChoice(current)
     }).catch(() => {
       if (!controller.signal.aborted) setData('error')
     })
@@ -36,8 +38,8 @@ export function usePostAlbum(token: string, postId: string, onSaved: (album: Alb
     setSaving(true)
     setFailedSave(false)
     try {
-      await setPostAlbum(token, postId, choice || null, controller.signal)
-      if (!controller.signal.aborted) onSaved(data.albums.find((album) => album.id === choice))
+      const albumId = await updatePostAlbum(token, postId, choice || null, controller.signal)
+      if (!controller.signal.aborted) onSaved(data.albums.find((album) => album.id === albumId))
     } catch {
       if (!controller.signal.aborted) setFailedSave(true)
     } finally {

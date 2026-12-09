@@ -1,7 +1,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+
+from app.schemas.pagination import OffsetPage, OffsetQuery
+
+
+class CommentListQuery(OffsetQuery):
+    post_id: UUID
 
 
 class CommentEdit(BaseModel):
@@ -14,12 +20,19 @@ class CommentEdit(BaseModel):
 
 
 class CommentCreate(CommentEdit):
+    post_id: UUID
     reply_to_id: UUID | None = None
 
 
 class CommentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     author_id: UUID
     text: str
     created_at: AwareDatetime
     reply_to_id: UUID | None
+
+
+class CommentsPage(OffsetPage):
+    items: list[CommentResponse]

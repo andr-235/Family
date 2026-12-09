@@ -1,49 +1,159 @@
-import asyncio
-from collections.abc import Callable, Iterable
+import re
+from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
-from typing import BinaryIO, Literal
+from datetime import UTC, date, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy.exc import DBAPIError
-
-from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
-from app.infrastructure.photo_zip import write_photo_zip
-from app.infrastructure.video_storage import StoredVideo, save_video
-from app.models.album import Album
+from app.core.post_limits import MAX_PHOTOS
+from app.core.utils.pagination import slice_offset_page
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
+from app.repositories.comments import CommentsRepository
 from app.repositories.posts import PostsRepository
+from app.services.albums import AlbumsService
 from app.services.errors import (
     InvalidPostError,
-    OwnPostHeartError,
-    PostAlreadyActiveError,
     PostForbiddenError,
     PostNotFoundError,
-    PostRestoreExpiredError,
 )
 from app.services.feed_cursor import FeedCursor
+from app.services.photos import PhotosService
+from app.services.post_views import PostsPage, PostView, SearchHit, SearchResults
+from app.services.videos import VideosService
 
-MAX_PHOTOS = 10
-RESTORE_WINDOW = timedelta(days=7)
+
+def _search_excerpt(text: str | None, pattern: re.Pattern[str] | None) -> str | None:
+    limit = 150
+    if text is None or len(text) <= limit:
+        return text
+    match = pattern.search(text) if pattern is not None else None
+    start = max(0, match.start() - 28) if match is not None else 0
+    start = min(start, len(text) - (limit - 1))
+    prefix = "…" if start else ""
+    end = start + limit - len(prefix)
+    if end >= len(text):
+        return prefix + text[start:]
+    return prefix + text[start : end - 1] + "…"
 
 
 class PostsService:
     def __init__(
         self,
         posts: PostsRepository,
-        storage: PhotoStorage,
         begin: Callable[[], AbstractAsyncContextManager[object]],
+        photos: PhotosService,
+        videos: VideosService,
+        albums: AlbumsService,
+        comments: CommentsRepository,
     ) -> None:
         self.posts = posts
-        self.storage = storage
         self.begin = begin
+        self.photos = photos
+        self.videos = videos
+        self.albums = albums
+        self.comments = comments
 
-    async def list(
-        self, limit: int, offset: int, *, pin_first: bool = False
-    ) -> list[Post]:
-        return await self.posts.list_visible(limit, offset, pin_first=pin_first)
+    async def search(
+        self,
+        *,
+        q: str,
+        date_from: date | None,
+        date_to: date | None,
+        album_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> SearchResults:
+        terms = q.split()
+        rows = await self.posts.search(
+            terms=terms,
+            date_from=date_from,
+            date_to=date_to,
+            album_id=album_id,
+            limit=limit + 1,
+            offset=offset,
+        )
+        rows, next_offset = slice_offset_page(rows, limit, offset)
+        pattern = (
+            re.compile("|".join(map(re.escape, terms)), re.IGNORECASE)
+            if terms
+            else None
+        )
+        return SearchResults(
+            items=[
+                SearchHit(
+                    id=post_id,
+                    text=_search_excerpt(text, pattern),
+                    event_date=event_date,
+                    created_at=created_at.astimezone(UTC),
+                )
+                for post_id, text, event_date, created_at in rows
+            ],
+            limit=limit,
+            offset=offset,
+            has_more=next_offset is not None,
+            next_offset=next_offset,
+        )
+
+    async def get_page(
+        self,
+        reader_id: UUID,
+        *,
+        limit: int,
+        offset: int = 0,
+        pin_first: bool = False,
+        pagination: Literal["offset", "cursor"] = "offset",
+        cursor: str | None = None,
+        day: date | None = None,
+        seen_through: datetime | None = None,
+    ) -> PostsPage:
+        use_cursor = pagination == "cursor"
+        if day is not None and (use_cursor or cursor is not None or pin_first):
+            raise InvalidPostError("Фильтр «В этот день» использует limit и offset.")
+        if (cursor is not None and not use_cursor) or (use_cursor and offset):
+            raise InvalidPostError("Курсор доступен только для основной ленты.")
+
+        next_cursor = None
+        next_offset = None
+        if use_cursor:
+            posts, next_cursor = await self.list_cursor(limit, cursor)
+        else:
+            posts = (
+                await self.posts.list_memories(day, limit + 1, offset)
+                if day is not None
+                else await self.posts.list_visible(
+                    limit + 1, offset, pin_first=pin_first
+                )
+            )
+            posts, next_offset = slice_offset_page(posts, limit, offset)
+
+        unread = await self.unread_comments(posts, reader_id)
+        albums = (
+            await self.posts.list_post_albums([post.id for post in posts])
+            if day is None
+            else None
+        )
+        favorites = await self.favorite_ids(posts, reader_id)
+        new_ids = (
+            {
+                post.id
+                for post in posts
+                if post.author_id != reader_id and post.created_at > seen_through
+            }
+            if day is None and seen_through is not None
+            else None
+        )
+        return PostsPage.from_posts(
+            posts,
+            limit=limit,
+            offset=None if use_cursor else offset,
+            next_offset=next_offset,
+            next_cursor=next_cursor,
+            unread=unread,
+            favorite_ids=favorites,
+            new_ids=new_ids,
+            albums_by_post=albums,
+        )
 
     async def list_cursor(
         self, limit: int, token: str | None
@@ -76,148 +186,130 @@ class PostsService:
             cursor.after = (last.created_at.astimezone(UTC), last.id)
         return posts, cursor.encode()
 
-    async def archive(
-        self, limit: int, offset: int, *, month: str | None = None
-    ) -> tuple[list[Post], dict[UUID, str]]:
-        async with self.begin():
-            posts = await self.posts.list_archive(limit, offset, month=month)
-            missing = {
-                photo.id: photo.storage_key
-                for post in posts
-                for photo in post.photos
-                if photo.sha256 is None
-            }
-            digests = (
-                await asyncio.to_thread(self.storage.fingerprints, missing)
-                if missing
-                else {}
-            )
-            if digests:
-                await self.posts.save_photo_digests(digests)
-        return posts, digests
-
-    async def memories(self, day: date, limit: int, offset: int) -> list[Post]:
-        return await self.posts.list_memories(day, limit, offset)
-
-    async def albums_for_posts(self, posts: list[Post]) -> dict[UUID, Album]:
-        return await self.posts.list_post_albums([post.id for post in posts])
-
     async def unread_comments(
         self, posts: list[Post], reader_id: UUID
     ) -> dict[UUID, UUID]:
         return await self.posts.unread_comments([post.id for post in posts], reader_id)
 
-    async def get(self, post_id: UUID) -> Post:
+    async def favorite_ids(self, posts: list[Post], reader_id: UUID) -> set[UUID]:
+        return await self.posts.favorite_ids([post.id for post in posts], reader_id)
+
+    async def _details_for(self, post: Post, reader_id: UUID) -> PostView:
+        unread = await self.unread_comments([post], reader_id)
+        return PostView.from_post(
+            post,
+            unread_comment_id=unread.get(post.id),
+            album_id=await self.albums.get_assignment(post.id),
+            comment_ids=await self.comments.list_ids(post.id),
+            is_favorite=post.id in await self.favorite_ids([post], reader_id),
+        )
+
+    async def get(self, post_id: UUID, reader_id: UUID) -> PostView:
         post = await self.posts.get_visible(post_id)
         if post is None:
             raise PostNotFoundError
-        return post
+        return await self._details_for(post, reader_id)
 
     async def create(
         self,
         author_id: UUID,
         text: str | None,
-        uploads: list[BinaryIO],
+        photo_ids: list[UUID],
         *,
         event_date: date | None = None,
-        video: BinaryIO | None = None,
-    ) -> Post:
+        video_id: UUID | None = None,
+    ) -> PostView:
         text = _post_text(text)
-        _validate_content(text, len(uploads), video is not None)
+        _validate_content(text, len(photo_ids), video_id is not None)
         post = Post(
             id=uuid4(),
             author_id=author_id,
             text=text,
             event_date=event_date,
+            likes=[],
             created_at=datetime.now(UTC),
         )
-        stored = await asyncio.to_thread(self.storage.save, uploads)
-        video_key: UUID | None = None
-        try:
-            if video is not None:
-                saved = await asyncio.to_thread(save_video, self.storage, video)
-                video_key = saved.key
-                _set_video(post, saved)
-            async with self.begin():
-                post.photos = [
-                    _new_photo(photo, position)
-                    for position, photo in enumerate(stored, start=1)
-                ]
-                self.posts.add(post)
-        except Exception as exc:
-            await self._discard_failed_uploads(stored, video_key, exc)
-            raise
-        return post
+        async with self.begin():
+            post.photos, _ = await self.photos.replace_attachments(
+                author_id, photo_ids, []
+            )
+            if video_id is not None:
+                await self.videos.update_attachment(post, author_id, video_id)
+            self.posts.add(post)
+        return PostView.from_post(post)
 
     async def edit(
         self,
         post_id: UUID,
         author_id: UUID,
         text: str | None,
-        order: list[UUID | int] | None,
-        uploads: list[BinaryIO],
+        photo_ids: list[UUID] | None,
         *,
-        event_date: date | Literal[""] | None = None,
-        video: BinaryIO | None = None,
-        remove_video: bool = False,
-    ) -> Post:
-        if video is not None and remove_video:
-            raise InvalidPostError("Нельзя одновременно загрузить и удалить видео.")
-        stored: list[StoredPhoto] = []
-        video_key: UUID | None = None
-        removed: list[UUID] = []
-        try:
-            async with self.begin():
-                post = await self._lock_owned(post_id, author_id)
-                next_text = post.text if text is None else _post_text(text)
-                has_video = video is not None or (
-                    post.video_key is not None and not remove_video
+        event_date: date | None = None,
+        update_event_date: bool = False,
+        video_id: UUID | None = None,
+        album_id: UUID | None = None,
+        update_album: bool = False,
+    ) -> PostView:
+        removed: list[PostPhoto] = []
+        old_video_key: UUID | None = None
+        async with self.begin():
+            post = await self._lock_owned(post_id, author_id)
+            old_video_size = post.video_size_bytes
+            if update_album:
+                await self.albums.assign_locked_post(post_id, album_id)
+            next_text = post.text if text is None else _post_text(text)
+            if photo_ids is None:
+                _validate_content(
+                    next_text, len(post.photos), post.video_key is not None
                 )
-                if order is None:
-                    if uploads:
-                        raise InvalidPostError("Укажи порядок новых фотографий.")
-                    _validate_content(next_text, len(post.photos), has_video)
-                else:
-                    _validate_content(next_text, len(order), has_video)
-                    old = {photo.id: photo for photo in post.photos}
-                    _validate_order(order, old.keys(), len(uploads))
-                    stored = await asyncio.to_thread(self.storage.save, uploads)
-                    photos = []
-                    for position, item in enumerate(order, start=1):
-                        photo = (
-                            old.pop(item)
-                            if isinstance(item, UUID)
-                            else _new_photo(stored[item], position)
-                        )
-                        photo.position = position
-                        photos.append(photo)
-                    post.photos = photos
-                    removed = [photo.storage_key for photo in old.values()]
-                if video is not None or remove_video:
-                    if post.video_key is not None:
-                        removed.append(post.video_key)
-                    saved = (
-                        await asyncio.to_thread(save_video, self.storage, video)
-                        if video is not None
-                        else None
+            else:
+                _validate_content(next_text, len(photo_ids), video_id is not None)
+                post.photos, removed = await self.photos.replace_attachments(
+                    author_id, photo_ids, post.photos
+                )
+                if video_id != post.video_key:
+                    old_video_key = await self.videos.update_attachment(
+                        post, author_id, video_id
                     )
-                    video_key = saved.key if saved else None
-                    _set_video(post, saved)
-                post.text = next_text
-                if event_date is not None:
-                    post.event_date = event_date or None
+            post.text = next_text
+            if update_event_date:
+                post.event_date = event_date
+            if (
+                not update_album
+                or text is not None
+                or photo_ids is not None
+                or update_event_date
+            ):
                 post.updated_at = datetime.now(UTC)
-        except Exception as exc:
-            await self._discard_failed_uploads(stored, video_key, exc)
-            raise
-        await asyncio.to_thread(self.storage.remove, removed)
-        return post
+            detached = {
+                photo.storage_key: (photo.size_bytes, False) for photo in removed
+            }
+            if old_video_key is not None:
+                detached[old_video_key] = (old_video_size or 0, True)
+            if detached:
+                self.posts.queue_media_cleanup(detached, datetime.now(UTC))
+            result = await self._details_for(post, author_id)
+
+        # File removal is idempotent. Keep the queue until maintenance confirms it,
+        # including if the worker stops between the commit and this attempt.
+        if removed:
+            await self.photos.remove_post_files(removed)
+        if old_video_key is not None:
+            await self.videos.remove_file(old_video_key)
+        return result
 
     async def delete(self, post_id: UUID, author_id: UUID) -> None:
+        # Commit invisibility before removing files, so failed cleanup can be retried.
         async with self.begin():
             post = await self._lock_owned(post_id, author_id)
             post.deleted_at = datetime.now(UTC)
             post.pinned = False
+
+        async with self.begin():
+            pending = await self.posts.get_for_update(post_id)
+            if pending is not None and pending.deleted_at is not None:
+                await self._purge(pending)
 
     async def set_pin(self, post_id: UUID, *, enabled: bool) -> None:
         async with self.begin():
@@ -227,73 +319,23 @@ class PostsService:
                 await self.posts.clear_other_pin(post_id)
             post.pinned = enabled
 
-    async def set_heart(self, post_id: UUID, account_id: UUID, enabled: bool) -> None:
+    async def purge_deleted(self, limit: int = 50) -> int:
         async with self.begin():
-            post = await self._lock_visible(post_id)
-            if post.author_id == account_id:
-                raise OwnPostHeartError
-            post.hearted_by = account_id if enabled else None
-
-    async def list_deleted(self, author_id: UUID) -> list[Post]:
-        return await self.posts.list_deleted(
-            author_id, datetime.now(UTC) - RESTORE_WINDOW
-        )
-
-    async def restore(self, post_id: UUID, author_id: UUID) -> Post:
-        async with self.begin():
-            post = await self.posts.get_for_update(post_id)
-            if post is None or post.author_id != author_id:
-                raise PostNotFoundError
-            if post.deleted_at is None:
-                raise PostAlreadyActiveError
-            if datetime.now(UTC) >= restore_deadline(post.deleted_at):
-                raise PostRestoreExpiredError
-            post.deleted_at = None
-        return post
-
-    async def purge_expired(self, limit: int = 50) -> int:
-        cutoff = datetime.now(UTC) - RESTORE_WINDOW
-        deleted = 0
-        async with self.begin():
-            for post in await self.posts.lock_expired(cutoff, limit):
-                keys = [photo.storage_key for photo in post.photos]
-                if post.video_key is not None:
-                    keys.append(post.video_key)
-                # Keep the expired row as a retry record until all files are gone.
-                if await asyncio.to_thread(self.storage.remove, keys):
-                    await self.posts.remove(post)
+            deleted = 0
+            for post in await self.posts.lock_pending_deletions(limit):
+                if await self._purge(post):
                     deleted += 1
-        return deleted
+            return deleted
 
-    async def photo_zip(self, post_id: UUID, output: BinaryIO) -> int:
-        async with self.begin():
-            post = await self.get(post_id)
-            photos = [
-                (
-                    self.storage.path(photo.storage_key),
-                    photo.content_type,
-                    photo.size_bytes,
-                )
-                for photo in post.photos
-            ]
-        if not 1 <= len(photos) <= MAX_PHOTOS:
-            raise PostNotFoundError
-        try:
-            return await asyncio.to_thread(write_photo_zip, output, photos)
-        except FileNotFoundError:
-            raise PostNotFoundError from None
-
-    async def photo(self, post_id: UUID, photo_id: UUID) -> tuple[Path, str]:
-        photo = await self.posts.get_visible_photo(post_id, photo_id)
-        if photo is None:
-            raise PostNotFoundError
-        return self.storage.path(photo.storage_key), photo.content_type
-
-    async def video(self, post_id: UUID, video_key: UUID) -> tuple[Path, str]:
-        post = await self.get(post_id)
-        if post.video_key != video_key or post.video_content_type is None:
-            raise PostNotFoundError
-        return self.storage.path(video_key), post.video_content_type
+    async def _purge(self, post: Post) -> bool:
+        photos_removed = await self.photos.remove_post_files(post.photos)
+        video_removed = post.video_key is None or await self.videos.remove_file(
+            post.video_key
+        )
+        if photos_removed and video_removed:
+            await self.posts.remove(post)
+            return True
+        return False
 
     async def _lock_owned(self, post_id: UUID, author_id: UUID) -> Post:
         post = await self._lock_visible(post_id)
@@ -306,38 +348,6 @@ class PostsService:
         if post is None or post.deleted_at is not None:
             raise PostNotFoundError
         return post
-
-    async def _discard_failed_uploads(
-        self, photos: list[StoredPhoto], video_key: UUID | None, error: Exception
-    ) -> None:
-        # A dropped connection during COMMIT may mean the commit succeeded.
-        if not (isinstance(error, DBAPIError) and error.connection_invalidated):
-            keys = [photo.key for photo in photos]
-            if video_key is not None:
-                keys.append(video_key)
-            await asyncio.to_thread(self.storage.remove, keys)
-
-
-def restore_deadline(deleted_at: datetime) -> datetime:
-    return deleted_at.astimezone(UTC) + RESTORE_WINDOW
-
-
-def _set_video(post: Post, video: StoredVideo | None) -> None:
-    post.video_key = video.key if video else None
-    post.video_content_type = video.content_type if video else None
-    post.video_size_bytes = video.size_bytes if video else None
-    post.video_duration_ms = video.duration_ms if video else None
-
-
-def _new_photo(photo: StoredPhoto, position: int) -> PostPhoto:
-    return PostPhoto(
-        id=uuid4(),
-        storage_key=photo.key,
-        position=position,
-        content_type=photo.content_type,
-        size_bytes=photo.size_bytes,
-        sha256=photo.sha256,
-    )
 
 
 def _post_text(text: str | None) -> str | None:
@@ -353,16 +363,3 @@ def _validate_content(text: str | None, photo_count: int, has_video: bool) -> No
         raise InvalidPostError("Не больше 10 фотографий в посте.")
     if not text and not photo_count and not has_video:
         raise InvalidPostError("Добавь текст, фотографию или видео.")
-
-
-def _validate_order(
-    order: list[UUID | int], existing: Iterable[UUID], upload_count: int
-) -> None:
-    photo_ids = {item for item in order if isinstance(item, UUID)}
-    upload_ids = {item for item in order if isinstance(item, int)}
-    if (
-        len(set(order)) != len(order)
-        or not photo_ids.issubset(existing)
-        or upload_ids != set(range(upload_count))
-    ):
-        raise InvalidPostError("Некорректный порядок фотографий.")

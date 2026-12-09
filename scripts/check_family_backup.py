@@ -28,6 +28,7 @@ PHOTO_KEY = uuid4()
 VIDEO_KEY = uuid4()
 ACCOUNT_ID = uuid4()
 PHOTO_POST = uuid4()
+DELETED_POST = uuid4()
 VIDEO_POST = uuid4()
 SEED = f"""
 INSERT INTO accounts (id, login, password_hash, role)
@@ -44,6 +45,12 @@ VALUES (
     '{VIDEO_POST}', '{ACCOUNT_ID}', 'synthetic video', now(), '{VIDEO_KEY}',
     'video/mp4', 5, 1000
 );
+"""
+SEED_DELETED = f"""
+INSERT INTO posts (id, author_id, text, created_at, deleted_at)
+VALUES ('{DELETED_POST}', '{ACCOUNT_ID}', 'pending cleanup', now(), now());
+INSERT INTO post_photos (id, post_id, storage_key, position, content_type, size_bytes)
+VALUES ('{uuid4()}', '{DELETED_POST}', '{uuid4()}', 1, 'image/png', 5);
 """
 
 
@@ -112,9 +119,17 @@ def main() -> None:
                 f"printf photo > /data/photos/{PHOTO_KEY.hex}; "
                 f"printf video > /data/photos/{VIDEO_KEY.hex}",
             )
+            backup(source, folder / "running-copy")
+            assert inspect(api, "{{.State.Running}}") == "true"
+
+            # Let the restarted process finish startup before sending SIGTERM again.
+            docker(*source_compose, "up", "-d", "--wait", "--no-deps", "api")
+            # A stopped API cannot purge this fixture before the backup.
+            docker("stop", "--timeout", "60", api)
+            docker("exec", db, "sh", "-ec", PG + PSQL + ' -c "$1"', "sh", SEED_DELETED)
             copy = folder / "copy"
             backup(source, copy)
-            assert inspect(api, "{{.State.Running}}") == "true"
+            assert inspect(api, "{{.State.Running}}") == "false"
 
             restore(copy, env_file, target)
             restored_db = find_container(target, "db")
@@ -122,7 +137,7 @@ def main() -> None:
             assert (
                 database_rows(restored_db)
                 == database_rows(db)
-                == ("synthetic photo\nsynthetic video")
+                == "pending cleanup\nsynthetic photo\nsynthetic video"
             )
             contents = docker(
                 "run",

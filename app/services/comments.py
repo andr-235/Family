@@ -3,6 +3,7 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from app.core.utils.pagination import slice_offset_page
 from app.models.post_comment import PostComment
 from app.repositories.comments import CommentsRepository
 from app.services.errors import (
@@ -21,10 +22,14 @@ class CommentsService:
         self.comments = comments
         self.begin = begin
 
-    async def list(self, post_id: UUID) -> list[PostComment]:
+    async def list(
+        self, post_id: UUID, limit: int, offset: int
+    ) -> tuple[list[PostComment], int | None]:
         async with self.begin():
-            await self._require_visible_post(post_id)
-            return await self.comments.list(post_id)
+            rows = await self.comments.list_visible(post_id, limit + 1, offset)
+            if rows is None:
+                raise PostNotFoundError
+        return slice_offset_page(rows, limit, offset)
 
     async def create(
         self,
@@ -52,37 +57,40 @@ class CommentsService:
             self.comments.add(comment)
         return comment
 
-    async def edit(
-        self, post_id: UUID, comment_id: UUID, author_id: UUID, text: str
-    ) -> PostComment:
+    async def edit(self, comment_id: UUID, author_id: UUID, text: str) -> PostComment:
         async with self.begin():
-            comment = await self._require_owned_comment(post_id, comment_id, author_id)
+            comment = await self._require_owned_comment(comment_id, author_id)
             comment.text = text
         return comment
 
-    async def delete(self, post_id: UUID, comment_id: UUID, author_id: UUID) -> None:
+    async def delete(self, comment_id: UUID, author_id: UUID) -> None:
         async with self.begin():
-            comment = await self._require_owned_comment(post_id, comment_id, author_id)
+            comment = await self._require_owned_comment(comment_id, author_id)
             await self.comments.remove(comment)
 
     async def _require_owned_comment(
-        self, post_id: UUID, comment_id: UUID, author_id: UUID
+        self, comment_id: UUID, author_id: UUID
     ) -> PostComment:
-        await self._require_visible_post(post_id)
-        comment = await self.comments.get(post_id, comment_id)
-        if comment is None:
-            raise CommentNotFoundError
+        comment = await self._require_comment(comment_id)
         if comment.author_id != author_id:
             raise CommentForbiddenError
         return comment
 
-    async def mark_read(self, post_id: UUID, through_id: UUID, reader_id: UUID) -> None:
+    async def mark_read(self, through_id: UUID, reader_id: UUID) -> None:
         async with self.begin():
-            await self._require_visible_post(post_id)
-            through = await self.comments.get(post_id, through_id)
-            if through is None:
-                raise CommentNotFoundError
+            through = await self._require_comment(through_id)
             await self.comments.mark_read(through, reader_id)
+
+    async def _require_comment(self, comment_id: UUID) -> PostComment:
+        post_id = await self.comments.get_post_id(comment_id)
+        if post_id is None:
+            raise CommentNotFoundError
+        # Lock the post before reading the comment, as in create and post deletion.
+        await self._require_visible_post(post_id)
+        comment = await self.comments.get(post_id, comment_id)
+        if comment is None:
+            raise CommentNotFoundError
+        return comment
 
     async def _require_visible_post(self, post_id: UUID) -> None:
         if not await self.comments.lock_visible_post(post_id):

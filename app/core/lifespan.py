@@ -7,21 +7,21 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
-from loguru import logger
 from redis.asyncio import Redis
 from sqlalchemy.engine import Connection
 
 from app.core.config import (
     AuthSettings,
     InvitationSettings,
+    MaintenanceSettings,
     MediaSettings,
     RedisSettings,
 )
 from app.core.db import create_session_factory, open_db_engine
-from app.core.logger import configure_logging
-from app.core.maintenance import purge_posts_periodically
+from app.core.logger import configure_logging, logger
+from app.core.maintenance import run_media_cleanup
 from app.infrastructure.login_limiter import LoginLimiter
-from app.infrastructure.photo_storage import PhotoStorage
+from app.infrastructure.media_storage import MediaStorage
 
 
 def _upgrade_database(connection: Connection) -> None:
@@ -38,14 +38,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings = AuthSettings()
     app.state.session_ttl = timedelta(hours=settings.session_ttl_hours)
     app.state.invitation_public_origin = InvitationSettings().public_origin
-    storage = PhotoStorage(MediaSettings().root)
-    app.state.photo_storage = storage
+    storage = MediaStorage(MediaSettings().root)
+    app.state.media_storage = storage
     redis = RedisSettings()
+    maintenance = MaintenanceSettings()
     client = (
         Redis.from_url(
             redis.url.get_secret_value(),
-            socket_connect_timeout=0.25,
-            socket_timeout=0.25,
+            socket_connect_timeout=redis.timeout_seconds,
+            socket_timeout=redis.timeout_seconds,
         )
         if redis.url is not None
         else None
@@ -66,7 +67,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.info(
             "Family API started | session_ttl_hours={}", settings.session_ttl_hours
         )
-        cleanup = asyncio.create_task(purge_posts_periodically(factory, storage))
+        cleanup = asyncio.create_task(
+            run_media_cleanup(factory, storage, maintenance.cleanup_interval_seconds)
+        )
         try:
             yield
         finally:

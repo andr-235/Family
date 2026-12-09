@@ -1,5 +1,5 @@
 import { UserRound } from 'lucide-react'
-import './PostMeta.css'
+import './Avatar.css'
 
 export function Avatar({ src, size = 20 }: { src?: string; size?: number }) {
   return <span className="post-avatar" aria-hidden="true">

@@ -8,10 +8,10 @@ from uuid import uuid4
 
 from PIL import Image
 
-from app.api.dependencies import get_auth_service, get_posts_service
-from app.infrastructure.photo_preview import render_jpeg
-from app.infrastructure.photo_storage import InvalidPhotoError
-from app.services.errors import PostNotFoundError
+from app.infrastructure.http.dependencies import get_auth_service, get_photos_service
+from app.infrastructure.photos.preview import render_jpeg
+from app.infrastructure.photos.storage import InvalidPhotoError
+from app.services.photos import PhotoUploadNotFoundError
 from main import app
 from tests.http_helpers import request
 
@@ -19,13 +19,13 @@ from tests.http_helpers import request
 class PhotoPreviewTest(IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.folder = Path(self.enterContext(TemporaryDirectory()))
-        self.post_id, self.photo_id = uuid4(), uuid4()
-        self.url = f"/api/v1/posts/{self.post_id}/photos/{self.photo_id}"
+        self.photo_id = uuid4()
+        self.url = f"/api/v1/photos/{self.photo_id}"
         self.auth = AsyncMock()
         self.auth.current_account.return_value = SimpleNamespace(id=uuid4())
-        self.posts = AsyncMock()
+        self.photos = AsyncMock()
         app.dependency_overrides[get_auth_service] = lambda: self.auth
-        app.dependency_overrides[get_posts_service] = lambda: self.posts
+        app.dependency_overrides[get_photos_service] = lambda: self.photos
         self.addCleanup(app.dependency_overrides.clear)
 
     def test_scales_and_orients_without_exif(self) -> None:
@@ -62,20 +62,23 @@ class PhotoPreviewTest(IsolatedAsyncioTestCase):
         source = self.folder / "photo.png"
         with Image.new("RGB", (1400, 1000), "blue") as photo:
             photo.save(source)
-        self.posts.photo.return_value = source, "image/png"
+        self.photos.original.return_value = source, "image/png"
 
-        status, _, _ = await request(app, "GET", f"{self.url}/preview")
+        status, _, _ = await request(app, "GET", f"{self.url}?variant=preview")
         self.assertEqual(status, 401)
-        self.posts.photo.assert_not_awaited()
+        self.photos.original.assert_not_awaited()
 
         status, headers, body = await request(
-            app, "GET", f"{self.url}/preview", bearer="session"
+            app, "GET", f"{self.url}?variant=preview", bearer="session"
         )
         self.assertEqual(status, 200)
         self.assertEqual(headers[b"content-type"], b"image/jpeg")
         self.assertEqual(headers[b"cache-control"], b"private, no-store")
         self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
-        self.posts.photo.assert_awaited_once_with(self.post_id, self.photo_id)
+        self.photos.original.assert_awaited_once_with(
+            self.auth.current_account.return_value.id,
+            self.photo_id,
+        )
         with Image.open(BytesIO(body)) as preview:
             self.assertEqual(preview.size, (800, 571))
 
@@ -84,18 +87,38 @@ class PhotoPreviewTest(IsolatedAsyncioTestCase):
         self.assertEqual(headers[b"content-type"], b"image/png")
         self.assertEqual(body, source.read_bytes())
 
+    async def test_display_variant_and_invalid_variant(self) -> None:
+        source = self.folder / "large.png"
+        with Image.new("RGB", (2500, 1000), "blue") as photo:
+            photo.save(source)
+        self.photos.original.return_value = source, "image/png"
+
+        invalid, _, _ = await request(
+            app, "GET", f"{self.url}?variant=other", bearer="session"
+        )
+        self.assertEqual(invalid, 422)
+        self.photos.original.assert_not_awaited()
+
+        status, headers, body = await request(
+            app, "GET", f"{self.url}?variant=display", bearer="session"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"content-type"], b"image/jpeg")
+        with Image.open(BytesIO(body)) as display:
+            self.assertEqual(display.size, (2400, 960))
+
     async def test_preview_of_hidden_or_missing_photo_is_not_found(self) -> None:
-        self.posts.photo.side_effect = PostNotFoundError
+        self.photos.original.side_effect = PhotoUploadNotFoundError
         status, headers, _ = await request(
-            app, "GET", f"{self.url}/preview", bearer="session"
+            app, "GET", f"{self.url}?variant=preview", bearer="session"
         )
         self.assertEqual(status, 404)
         self.assertEqual(headers[b"cache-control"], b"private, no-store")
 
-        self.posts.photo.side_effect = None
-        self.posts.photo.return_value = self.folder / "missing", "image/png"
+        self.photos.original.side_effect = None
+        self.photos.original.return_value = self.folder / "missing", "image/png"
         status, headers, _ = await request(
-            app, "GET", f"{self.url}/preview", bearer="session"
+            app, "GET", f"{self.url}?variant=preview", bearer="session"
         )
         self.assertEqual(status, 404)
         self.assertEqual(headers[b"cache-control"], b"private, no-store")

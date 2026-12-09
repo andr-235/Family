@@ -1,4 +1,4 @@
-import { api, bearerHeaders } from './client'
+import { api, authenticated } from './client'
 
 export type OriginalStorageUsage = {
   photos_bytes: number
@@ -8,9 +8,6 @@ export type OriginalStorageUsage = {
 }
 
 export async function getStorageUsage(token: string, signal: AbortSignal) {
-  const { data } = await api.get<OriginalStorageUsage>('/storage/usage', {
-    headers: bearerHeaders(token),
-    signal,
-  })
+  const { data } = await api.get<OriginalStorageUsage>('/me/storage/usage', authenticated(token, signal))
   return data
 }

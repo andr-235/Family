@@ -7,12 +7,12 @@ from uuid import uuid4
 
 from PIL import Image
 
-from app.api.dependencies import get_auth_service, get_profiles_service
-from app.api.profiles import MAX_AVATAR_BYTES
-from app.infrastructure.photo_preview import render_avatar
-from app.infrastructure.photo_storage import InvalidPhotoError
-from app.repositories.profiles import ProfilesRepository
-from app.services.profiles import ProfilesService
+from app.api.accounts import MAX_AVATAR_BYTES
+from app.infrastructure.http.dependencies import get_accounts_service, get_auth_service
+from app.infrastructure.photos.preview import render_avatar
+from app.infrastructure.photos.storage import InvalidPhotoError
+from app.repositories.accounts import AccountsRepository, ProfileView
+from app.services.accounts import AccountsService
 from main import app
 from tests.http_helpers import png, request
 
@@ -30,10 +30,12 @@ class ProfilesTest(IsolatedAsyncioTestCase):
         self.auth.current_account.return_value = SimpleNamespace(
             id=self.account_id, role="member"
         )
-        self.profiles = AsyncMock()
-        self.profiles.list.return_value = [(self.account_id, "Моё имя", self.revision)]
+        self.accounts = AsyncMock()
+        self.accounts.list_profiles.return_value = [
+            ProfileView(self.account_id, "Моё имя", self.revision)
+        ]
         app.dependency_overrides[get_auth_service] = lambda: self.auth
-        app.dependency_overrides[get_profiles_service] = lambda: self.profiles
+        app.dependency_overrides[get_accounts_service] = lambda: self.accounts
         self.addCleanup(app.dependency_overrides.clear)
 
     async def test_names_are_private_and_can_only_update_current_profile(self) -> None:
@@ -69,7 +71,7 @@ class ProfilesTest(IsolatedAsyncioTestCase):
                 ],
                 422,
             )
-        self.profiles.rename.assert_not_awaited()
+        self.accounts.rename_profile.assert_not_awaited()
         self.assertEqual(
             (
                 await request(
@@ -82,7 +84,9 @@ class ProfilesTest(IsolatedAsyncioTestCase):
             )[0],
             204,
         )
-        self.profiles.rename.assert_awaited_once_with(self.account_id, "Новое имя")
+        self.accounts.rename_profile.assert_awaited_once_with(
+            self.account_id, "Новое имя"
+        )
         self.assertEqual(
             (
                 await request(
@@ -91,7 +95,7 @@ class ProfilesTest(IsolatedAsyncioTestCase):
             )[0],
             204,
         )
-        self.profiles.rename.assert_awaited_with(self.account_id, None)
+        self.accounts.rename_profile.assert_awaited_with(self.account_id, None)
 
     async def test_avatar_endpoints_require_session_and_use_safe_private_bytes(
         self,
@@ -113,32 +117,34 @@ class ProfilesTest(IsolatedAsyncioTestCase):
             )[0],
             413,
         )
-        self.profiles.upload_avatar.assert_not_awaited()
+        self.accounts.upload_avatar.assert_not_awaited()
         data = png("blue")
         status, headers, _ = await request(
             app, "PUT", upload, bearer="session", raw_body=data
         )
         self.assertEqual(status, 204)
         self.assertEqual(headers[b"cache-control"], b"private, no-store")
-        self.profiles.upload_avatar.assert_awaited_once_with(self.account_id, data)
+        self.accounts.upload_avatar.assert_awaited_once_with(self.account_id, data)
         expected = render_avatar(data)
-        self.profiles.avatar.return_value = expected
+        self.accounts.get_avatar.return_value = expected
         status, headers, body = await request(app, "GET", avatar, bearer="session")
         self.assertEqual((status, body), (200, expected))
         self.assertEqual(headers[b"cache-control"], b"private, no-store")
         self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
         self.assertEqual(headers[b"content-type"], b"image/jpeg")
-        self.profiles.avatar.assert_awaited_once_with(self.account_id, self.revision)
-        self.profiles.avatar.return_value = None
+        self.accounts.get_avatar.assert_awaited_once_with(
+            self.account_id, self.revision
+        )
+        self.accounts.get_avatar.return_value = None
         self.assertEqual((await request(app, "GET", avatar, bearer="session"))[0], 404)
         self.assertEqual(
             (await request(app, "DELETE", upload, bearer="session"))[0], 204
         )
-        self.profiles.clear_avatar.assert_awaited_once_with(self.account_id)
+        self.accounts.clear_avatar.assert_awaited_once_with(self.account_id)
 
     async def test_upload_reencodes_and_rejects_non_images(self) -> None:
-        repo = Mock(spec_set=ProfilesRepository)
-        service = ProfilesService(repo, transaction)
+        repo = Mock(spec_set=AccountsRepository)
+        service = AccountsService(repo, transaction)
         with self.assertRaises(InvalidPhotoError):
             await service.upload_avatar(self.account_id, b"not an image")
         repo.set_avatar.assert_not_awaited()
