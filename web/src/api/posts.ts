@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, bearerHeaders } from './client'
 
 export type Photo = { id: string; position: number; url: string }
 export type Post = {
@@ -30,7 +30,7 @@ function postPath(postId: string) {
 export async function getPosts(token: string, offset: number, signal: AbortSignal) {
   const { data } = await api.get<FeedPage>('/posts', {
     params: { limit: 20, offset },
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     signal,
   })
   return data
@@ -38,7 +38,7 @@ export async function getPosts(token: string, offset: number, signal: AbortSigna
 
 export async function getPost(token: string, postId: string, signal: AbortSignal) {
   const { data } = await api.get<Post>(postPath(postId), {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     signal,
   })
   return data
@@ -48,7 +48,7 @@ export async function setPostHeart(token: string, postId: string, hearted: boole
   await api({
     method: hearted ? 'PUT' : 'DELETE',
     url: `${postPath(postId)}/heart`,
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     signal,
   })
 }
@@ -57,7 +57,7 @@ export async function getPostPhoto(token: string, postId: string, photoId: strin
   if (!uuid.test(photoId)) throw new Error('Некорректный адрес фото')
 
   const { data } = await api.get<Blob>(`${postPath(postId)}/photos/${photoId}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     responseType: 'blob',
     signal,
   })
@@ -72,7 +72,7 @@ export async function createPost(token: string, text: string, photos: File[], si
   if (text) form.append('text', text)
   for (const photo of photos) form.append('photos', photo)
   await api.post('/posts', form, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     timeout: 120_000,
     signal,
   })
@@ -94,23 +94,23 @@ export async function updatePost(
     form.append('photo_order', JSON.stringify(order))
   }
   await api.patch(postPath(postId), form, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     timeout: 120_000,
     signal,
   })
 }
 
 export async function deletePost(token: string, postId: string, signal: AbortSignal) {
-  await api.delete(postPath(postId), { headers: { Authorization: `Bearer ${token}` }, signal })
+  await api.delete(postPath(postId), { headers: bearerHeaders(token), signal })
 }
 
 export async function getDeletedPosts(token: string, signal: AbortSignal) {
   const { data } = await api.get<{ items: DeletedPost[] }>('/me/deleted-posts', {
-    headers: { Authorization: `Bearer ${token}` }, signal,
+    headers: bearerHeaders(token), signal,
   })
   return data.items
 }
 
 export async function restorePost(token: string, postId: string, signal: AbortSignal) {
-  await api.post(`${postPath(postId)}/restore`, undefined, { headers: { Authorization: `Bearer ${token}` }, signal })
+  await api.post(`${postPath(postId)}/restore`, undefined, { headers: bearerHeaders(token), signal })
 }

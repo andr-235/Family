@@ -9,15 +9,15 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import CurrentAccountDep, PostsServiceDep
+from app.api.headers import PRIVATE_NO_STORE
 from app.api.post_form import multipart_schema, post_form
-from app.infrastructure.photo_storage import MAX_PHOTO_BYTES
+from app.infrastructure.photo_storage import IMAGE_TYPES, MAX_PHOTO_BYTES
 from app.models.post import Post
 from app.schemas.posts import FeedResponse, PhotoResponse, PostResponse
 from app.services.posts import MAX_PHOTOS
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 _upload_body_limit = MAX_PHOTOS * MAX_PHOTO_BYTES + 3 * 1024 * 1024
-_private = {"Cache-Control": "private, no-store"}
 
 
 @router.get("")
@@ -29,7 +29,7 @@ async def list_posts(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> FeedResponse:
     posts = await service.list(limit, offset)
-    response.headers.update(_private)
+    response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
         items=[_post_response(post) for post in posts], limit=limit, offset=offset
     )
@@ -49,7 +49,7 @@ async def publish_post(
 ) -> PostResponse:
     async with post_form(request) as (text, _order, files):
         post = await service.create(account.id, text, files)
-    response.headers.update(_private)
+    response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post)
 
 
@@ -61,7 +61,7 @@ async def get_post(
     response: Response,
 ) -> PostResponse:
     post = await service.get(post_id)
-    response.headers.update(_private)
+    response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post)
 
 
@@ -79,7 +79,7 @@ async def edit_post(
 ) -> PostResponse:
     async with post_form(request, editing=True) as (text, order, files):
         post = await service.edit(post_id, account.id, text, order, files)
-    response.headers.update(_private)
+    response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post)
 
 
@@ -88,7 +88,7 @@ async def add_heart(
     post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
 ) -> Response:
     await service.set_heart(post_id, account.id, enabled=True)
-    return Response(status_code=204, headers=_private)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
 
 
 @router.delete("/{post_id}/heart", status_code=204)
@@ -96,7 +96,7 @@ async def remove_heart(
     post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
 ) -> Response:
     await service.set_heart(post_id, account.id, enabled=False)
-    return Response(status_code=204, headers=_private)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
 
 
 @router.delete("/{post_id}", status_code=204)
@@ -104,7 +104,7 @@ async def delete_post(
     post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
 ) -> Response:
     await service.delete(post_id, account.id)
-    return Response(status_code=204, headers=_private)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
 
 
 @router.post(
@@ -122,7 +122,7 @@ async def restore_post(
     response: Response,
 ) -> PostResponse:
     post = await service.restore(post_id, account.id)
-    response.headers.update(_private)
+    response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post)
 
 
@@ -133,7 +133,7 @@ async def restore_post(
         200: {
             "content": {
                 mime: {"schema": {"type": "string", "format": "binary"}}
-                for mime in ("image/jpeg", "image/png", "image/webp")
+                for mime in IMAGE_TYPES.values()
             }
         }
     },
@@ -145,11 +145,11 @@ async def get_photo(
     try:
         file = await run_in_threadpool(path.open, "rb")
     except FileNotFoundError:
-        raise HTTPException(404, "Фото не найдено.", headers=_private) from None
+        raise HTTPException(404, "Фото не найдено.", headers=PRIVATE_NO_STORE) from None
     return StreamingResponse(
         _chunks(file),
         media_type=content_type,
-        headers={**_private, "X-Content-Type-Options": "nosniff"},
+        headers={**PRIVATE_NO_STORE, "X-Content-Type-Options": "nosniff"},
         background=BackgroundTask(file.close),
     )
 

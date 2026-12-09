@@ -15,12 +15,12 @@ type Props = {
 }
 
 export function Feed({ token, account, onNewPost, onEdit }: Props) {
-  const { feed, loading, showMore, retry, remove, deletingId } = useFeed(token)
+  const { posts, status, hasMore, showMore, retry, remove, deletingId } = useFeed(token)
 
   return (
     <main className="feed" aria-label="Семейная лента">
       <PageHeader title="Family" />
-      {feed?.posts.map((post) => {
+      {posts.map((post) => {
         const own = post.author_id === account.id
         return (
           <PostCard key={post.id} post={post} token={token} own={own} author={own ? account.login : 'Участник семьи'}
@@ -28,21 +28,21 @@ export function Feed({ token, account, onNewPost, onEdit }: Props) {
               onEdit={() => onEdit(post)} onDelete={() => void remove(post.id)} />} />
         )
       })}
-      <div className="feed-state" aria-busy={loading}>
-        {loading && <p role="status">Загружаем записи…</p>}
-        {!loading && feed?.failed && (
+      <div className="feed-state" aria-busy={status === 'loading'}>
+        {status === 'loading' && <p role="status">Загружаем записи…</p>}
+        {status === 'error' && (
           <>
             <p role="alert">Не удалось загрузить ленту.</p>
             <Button onClick={retry}>Повторить</Button>
           </>
         )}
-        {!loading && !feed?.failed && feed?.posts.length === 0 && (
+        {status === 'ready' && posts.length === 0 && (
           <>
             <p>Пока нет записей. Здесь будут ваши семейные фото и истории.</p>
             <Button onClick={onNewPost}>Создать первую запись</Button>
           </>
         )}
-        {!loading && feed?.nextOffset != null && <Button onClick={showMore}>Ещё записи</Button>}
+        {status === 'ready' && hasMore && <Button onClick={showMore}>Ещё записи</Button>}
       </div>
     </main>
   )

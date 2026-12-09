@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from app.api.dependencies import InvitationsServiceDep, OwnerAccountDep
+from app.api.headers import PRIVATE_NO_STORE
 from app.schemas.accounts import AccountResponse
 from app.schemas.invitations import InvitationAccept, InvitationResponse
 from app.services.errors import InvalidInvitationError, InvitationConflictError
@@ -57,5 +58,5 @@ async def accept_invitation(
     except InvitationConflictError:
         raise HTTPException(409, "Логин или место участника уже заняты.") from None
 
-    response.headers["Cache-Control"] = "private, no-store"
+    response.headers.update(PRIVATE_NO_STORE)
     return AccountResponse.model_validate(account, from_attributes=True)
