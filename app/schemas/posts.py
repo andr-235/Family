@@ -31,6 +31,7 @@ class PostResponse(BaseModel):
     created_at: AwareDatetime
     updated_at: AwareDatetime | None
     photos: list[PhotoResponse]
+    hearted: bool
 
 
 class FeedResponse(BaseModel):

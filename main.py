@@ -23,7 +23,7 @@ app.middleware("http")(log_request)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CorsSettings().allowed_origins,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 app.exception_handler(RequestValidationError)(validation_error)

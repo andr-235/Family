@@ -18,6 +18,10 @@ class PostForbiddenError(Exception):
     pass
 
 
+class OwnPostHeartError(Exception):
+    pass
+
+
 class PostAlreadyActiveError(Exception):
     pass
 

@@ -192,6 +192,43 @@ class PostsApiTest(IsolatedAsyncioTestCase):
             del self.memory_posts.posts[post_id]
             self.assertEqual((await self.call("POST", restore))[0], 404)
 
+    async def test_heart_is_shared_private_idempotent_and_restored(self) -> None:
+        status, _, created = await self.call("POST", form=[("text", "caption")])
+        self.assertEqual(status, 201)
+        assert isinstance(created, dict)
+        url = f"{POSTS}/{created['id']}"
+        heart = f"{url}/heart"
+        self.assertIs(created["hearted"], False)
+
+        for method in ("PUT", "DELETE"):
+            self.assertEqual((await self.call(method, heart, bearer=None))[0], 401)
+            self.assertEqual((await self.call(method, heart))[0], 403)
+
+        for _ in range(2):
+            status, headers, body = await self.call("PUT", heart, bearer="member")
+            self.assertEqual((status, body), (204, None))
+            self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+
+        for bearer in ("owner", "member"):
+            _, _, feed = await self.call("GET", bearer=bearer)
+            assert isinstance(feed, dict)
+            self.assertEqual(feed["items"], [dict(created, hearted=True)])
+            self.assertEqual(
+                (await self.call("GET", url, bearer=bearer))[2],
+                dict(created, hearted=True),
+            )
+
+        self.assertEqual((await self.call("DELETE", url))[0], 204)
+        for method in ("PUT", "DELETE"):
+            self.assertEqual((await self.call(method, heart, bearer="member"))[0], 404)
+        _, _, restored = await self.call("POST", f"{url}/restore")
+        self.assertEqual(restored, dict(created, hearted=True))
+        for _ in range(2):
+            self.assertEqual(
+                (await self.call("DELETE", heart, bearer="member"))[0], 204
+            )
+        self.assertEqual((await self.call("GET", url))[2], created)
+
     async def test_feed_pagination_and_shared_access(self) -> None:
         self.assertEqual((await self.call("GET", bearer=None))[0], 401)
         self.assertEqual((await self.call("GET", bearer="bad"))[0], 401)
@@ -221,7 +258,16 @@ class PostsApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(status, 201)
         assert isinstance(post, dict)
         self.assertEqual(
-            set(post), {"id", "author_id", "text", "created_at", "updated_at", "photos"}
+            set(post),
+            {
+                "id",
+                "author_id",
+                "text",
+                "created_at",
+                "updated_at",
+                "photos",
+                "hearted",
+            },
         )
         url = POSTS + "/" + post["id"]
         first, second = post["photos"]

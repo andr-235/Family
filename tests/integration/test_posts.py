@@ -52,7 +52,15 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
             author_id = await session.scalar(
                 select(Account.id).where(Account.role == "owner")
             )
-        assert author_id is not None
+            await session.execute(
+                insert(Account)
+                .values(login="posts-ci-member", role="member", password_hash="unused")
+                .on_conflict_do_nothing()
+            )
+            member_id = await session.scalar(
+                select(Account.id).where(Account.role == "member")
+            )
+        assert author_id is not None and member_id is not None
         repo = PostsRepository(session)
         service = PostsService(repo, storage, session.begin)
 
@@ -61,6 +69,19 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
         post_id = post.id
         first, second = [photo.id for photo in post.photos]
         other = await service.create(author_id, "second", [])
+        other_id = other.id
+        for _ in range(2):
+            await service.set_heart(post_id, member_id, enabled=True)
+        session.expunge_all()
+        async with session.begin():
+            self.assertEqual((await service.get(post_id)).hearted_by, member_id)
+        for _ in range(2):
+            await service.set_heart(post_id, member_id, enabled=False)
+        session.expunge_all()
+        async with session.begin():
+            post = await service.get(post_id)
+            other = await service.get(other_id)
+            self.assertIsNone(post.hearted_by)
         tied_at = datetime.now(UTC)
         async with session.begin():
             post.created_at = other.created_at = tied_at
