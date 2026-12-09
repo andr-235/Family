@@ -13,7 +13,6 @@ from app.models.account import Account
 from app.models.album import Album, AlbumMembership
 from app.models.post import Post
 from app.repositories.posts import PostsRepository
-from app.schemas.posts import SearchQuery
 from app.services.posts import PostsService
 
 
@@ -110,8 +109,14 @@ class SearchIntegrationTest(IsolatedAsyncioTestCase):
         search = PostsService(
             PostsRepository(session), session.begin, Mock(), Mock(), Mock(), Mock()
         )
-        filters = SearchQuery(q="городе 10%_ ёлка", album_id=album, limit=1)
-        first = await search.search(filters)
+        filters = {
+            "q": "городе 10%_ ёлка",
+            "album_id": album,
+            "limit": 1,
+            "date_from": None,
+            "date_to": None,
+        }
+        first = await search.search(offset=0, **filters)
         self.assertEqual([item.id for item in first.items], [boundary])
         excerpt = first.items[0].text
         assert excerpt is not None
@@ -119,19 +124,19 @@ class SearchIntegrationTest(IsolatedAsyncioTestCase):
         self.assertTrue(excerpt.startswith("…"))
         self.assertLessEqual(len(excerpt), 150)
         self.assertTrue(first.has_more)
-        second = await search.search(filters.model_copy(update={"offset": 1}))
+        second = await search.search(offset=1, **filters)
         self.assertEqual([item.id for item in second.items], [short_match])
         self.assertTrue(second.has_more)
-        third = await search.search(filters.model_copy(update={"offset": 2}))
+        third = await search.search(offset=2, **filters)
         self.assertEqual([item.id for item in third.items], [older])
         self.assertFalse(third.has_more)
         day = await search.search(
-            SearchQuery(
-                q="ЁЛКА 10%_",
-                date_from=date(2026, 1, 1),
-                date_to=date(2026, 1, 1),
-                album_id=album,
-            )
+            q="ЁЛКА 10%_",
+            date_from=date(2026, 1, 1),
+            date_to=date(2026, 1, 1),
+            album_id=album,
+            limit=20,
+            offset=0,
         )
         self.assertEqual([item.id for item in day.items], [boundary, short_match])
         self.assertEqual(day.items[0].created_at.tzinfo, UTC)

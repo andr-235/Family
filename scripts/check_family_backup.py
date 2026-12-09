@@ -122,6 +122,8 @@ def main() -> None:
             backup(source, folder / "running-copy")
             assert inspect(api, "{{.State.Running}}") == "true"
 
+            # Let the restarted process finish startup before sending SIGTERM again.
+            docker(*source_compose, "up", "-d", "--wait", "--no-deps", "api")
             # A stopped API cannot purge this fixture before the backup.
             docker("stop", "--timeout", "60", api)
             docker("exec", db, "sh", "-ec", PG + PSQL + ' -c "$1"', "sh", SEED_DELETED)

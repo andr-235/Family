@@ -463,8 +463,8 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                 [attachment.id for attachment in loaded.attachments], [second, first]
             )
             self.assertEqual(loaded.text, "caption")
-            old_path, _ = await photos.original(author_id, first)
-            self.assertTrue(old_path.is_file())
+        old_path, _ = await photos.original(author_id, first)
+        self.assertTrue(old_path.is_file())
         self.assertEqual(len(list(storage.root.iterdir())), 2)
         with BytesIO(png()) as image, self.assertRaises(IntegrityError):
             await photos.upload(uuid4(), image)
@@ -472,9 +472,9 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
 
         await service.edit(post_id, author_id, None, [second])
         self.assertFalse(old_path.exists())
+        with self.assertRaises(PhotoUploadNotFoundError):
+            await photos.original(author_id, first)
         async with session.begin():
-            with self.assertRaises(PhotoUploadNotFoundError):
-                await photos.original(author_id, first)
             cleanup = await repo.lock_media_cleanup(50)
             self.assertEqual(len(cleanup), 1)
             self.assertFalse(cleanup[0].is_video)
@@ -485,9 +485,9 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
 
         await service.delete(post_id, author_id)
         self.assertEqual(await self._feed_ids(session, service), [other.id])
+        with self.assertRaises(PhotoUploadNotFoundError):
+            await photos.original(author_id, second)
         async with session.begin():
-            with self.assertRaises(PhotoUploadNotFoundError):
-                await photos.original(author_id, second)
             self.assertIsNone(await session.get(Post, post_id))
         self.assertEqual(list(storage.root.iterdir()), [])
 
