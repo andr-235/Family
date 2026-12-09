@@ -1,11 +1,9 @@
-import { ChevronLeft, ChevronRight, ImagePlus, Video, X } from 'lucide-react'
-import { useReducedMotion } from 'motion/react'
-import * as m from 'motion/react-m'
 import type { Post } from '../../../api/posts'
 import { Button } from '../../../components/Button'
 import { PageHeader } from '../../../components/PageHeader'
-import { StoredPhotoPreview } from './StoredPhotoPreview'
-import { isHeif, photoLimit, useNewPost } from '../../../hooks/useNewPost'
+import { useNewPost } from '../../../hooks/useNewPost'
+import { PostPhotoFields } from './PostPhotoFields'
+import { PostVideoField } from './PostVideoField'
 import './NewPost.css'
 
 type Props = {
@@ -17,7 +15,7 @@ type Props = {
 }
 
 export function NewPost({ token, accountId, onBack, onPublished, post }: Props) {
-  const reduceMotion = useReducedMotion()
+  const composer = useNewPost(token, accountId, onPublished, post)
   const {
     photos,
     text,
@@ -29,16 +27,11 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
     loadingDraft,
     discardDraft,
     video,
-    chooseVideo,
-    removeVideo,
     upload,
     submitError,
-    addPhotos,
-    removePhoto,
-    movePhoto,
     changeText,
     publish,
-  } = useNewPost(token, accountId, onPublished, post)
+  } = composer
   const uploadLabel =
     upload === 'processing' ? 'Файлы отправлены. Ждём ответа…' : 'Загружаем файлы…'
   const hasDraft = !post && (text.length > 0 || photos.length > 0 || video || eventDate !== '')
@@ -53,100 +46,8 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
         {upload === null ? '' : uploadLabel}
       </p>
       <form className="new-post" onSubmit={(event) => void publish(event)} aria-busy={loadingDraft}>
-        {photos.length > 0 && (
-          <ul className="new-post-photos" aria-label="Выбранные фото">
-            {photos.map((photo, index) => {
-              const alt = `Фото ${index + 1}`
-              return (
-                <m.li
-                  key={'url' in photo ? photo.url : photo.id}
-                  layout={post && !reduceMotion ? 'position' : false}
-                  transition={{ duration: 0.34, ease: [0.35, 0, 0.3, 1] }}
-                >
-                  {'url' in photo ? (
-                    isHeif(photo.file) ? (
-                      <span className="new-post-heif">{alt} · HEIF</span>
-                    ) : (
-                      <img src={photo.url} alt={alt} />
-                    )
-                  ) : (
-                    post && <StoredPhotoPreview token={token} photoId={photo.id} alt={alt} />
-                  )}
-                  <Button
-                    variant="plain"
-                    disabled={busy}
-                    aria-label={`Убрать фото ${index + 1}`}
-                    onClick={() => removePhoto(index)}
-                  >
-                    <X aria-hidden="true" size={17} />
-                  </Button>
-                  {post && photos.length > 1 && (
-                    <div className="post-photo-order">
-                      <Button
-                        variant="plain"
-                        disabled={busy || index === 0}
-                        aria-label={`Фото ${index + 1}: левее`}
-                        onClick={() => movePhoto(index, -1)}
-                      >
-                        <ChevronLeft aria-hidden="true" size={17} />
-                      </Button>
-                      <Button
-                        variant="plain"
-                        disabled={busy || index === photos.length - 1}
-                        aria-label={`Фото ${index + 1}: правее`}
-                        onClick={() => movePhoto(index, 1)}
-                      >
-                        <ChevronRight aria-hidden="true" size={17} />
-                      </Button>
-                    </div>
-                  )}
-                </m.li>
-              )
-            })}
-          </ul>
-        )}
-        <p className="new-post-count">
-          {photos.length} из {photoLimit} фото
-        </p>
-        <label className="new-post-picker" data-disabled={busy || photos.length >= photoLimit}>
-          <input
-            className="sr-only"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic"
-            multiple
-            disabled={busy || photos.length >= photoLimit}
-            onChange={addPhotos}
-          />
-          <ImagePlus aria-hidden="true" size={21} />
-          Добавить фото
-        </label>
-        <div className="new-post-video">
-          <label className="new-post-picker" data-disabled={busy}>
-            <input
-              className="sr-only"
-              type="file"
-              accept="video/mp4,video/webm,.mp4,.webm"
-              disabled={busy}
-              onChange={chooseVideo}
-            />
-            <Video aria-hidden="true" size={21} />
-            {video ? 'Заменить видео' : 'Добавить видео'}
-          </label>
-          {video && (
-            <div className="new-post-draft">
-              <span>{video instanceof File ? video.name : 'Прикреплено видео'}</span>
-              <Button
-                variant="plain"
-                className="new-post-discard"
-                disabled={busy}
-                onClick={removeVideo}
-              >
-                Убрать видео
-              </Button>
-            </div>
-          )}
-          <p className="new-post-count">Одно видео MP4 или WebM, до 30 секунд и 20 МБ</p>
-        </div>
+        <PostPhotoFields token={token} editing={Boolean(post)} composer={composer} />
+        <PostVideoField composer={composer} />
         <label className="new-post-caption">
           <span className="sr-only">Текст или подпись к фото</span>
           <textarea

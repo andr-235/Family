@@ -1,16 +1,10 @@
 import { useState } from 'react'
 import type { Account } from '../../api/auth'
 import { usePostPages } from '../../hooks/usePostPages'
+import { localDay } from '../../utils/localDay'
 import { PostCollection } from './PostCollection'
 
 type Props = { token: string; account: Account; onBack: () => void }
-
-function localDay() {
-  const today = new Date()
-  const month = String(today.getMonth() + 1).padStart(2, '0')
-  const day = String(today.getDate()).padStart(2, '0')
-  return `${today.getFullYear()}-${month}-${day}`
-}
 
 export function Memories({ token, account, onBack }: Props) {
   const [day] = useState(localDay)

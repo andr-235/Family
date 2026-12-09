@@ -1,9 +1,10 @@
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import type { RefObject } from 'react'
 import type { Photo } from '../../../api/posts'
 import { usePhotoSwipe } from '../../../hooks/usePhotoSwipe'
 import { Button } from '../../../components/Button'
 import { ViewerImage } from './ViewerImage'
+import { photoDirections } from './photoDirections'
 import './PhotoViewer.css'
 
 type Props = {
@@ -60,24 +61,18 @@ export function PhotoViewer({ dialog, token, photos, index, onMove, onClose }: P
           </div>
           {count > 1 && (
             <>
-              <Button
-                variant="plain"
-                className="photo-viewer-prev"
-                aria-label="Предыдущее фото"
-                aria-disabled={index === 0}
-                onClick={() => onMove(-1)}
-              >
-                <ChevronLeft size={24} aria-hidden="true" />
-              </Button>
-              <Button
-                variant="plain"
-                className="photo-viewer-next"
-                aria-label="Следующее фото"
-                aria-disabled={index === count - 1}
-                onClick={() => onMove(1)}
-              >
-                <ChevronRight size={24} aria-hidden="true" />
-              </Button>
+              {photoDirections.map(({ direction, label, Icon, step }) => (
+                <Button
+                  key={direction}
+                  variant="plain"
+                  className={`photo-viewer-${direction}`}
+                  aria-label={label}
+                  aria-disabled={!photos[index + step]}
+                  onClick={() => onMove(step)}
+                >
+                  <Icon size={24} aria-hidden="true" />
+                </Button>
+              ))}
               <span className="photo-viewer-count" aria-live="polite">
                 {index + 1} из {count}
               </span>

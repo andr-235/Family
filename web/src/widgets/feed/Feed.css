@@ -133,3 +133,9 @@
   width: 58%;
   height: 16px;
 }
+
+.post-event-date {
+  margin: 0 4px 10px;
+  color: #bfb6c8;
+  font-size: 0.8125rem;
+}

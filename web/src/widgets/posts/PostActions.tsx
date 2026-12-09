@@ -4,17 +4,18 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useZipDownload } from '../../hooks/useZipDownload'
 import { Button } from '../../components/Button'
+import { PostDeleteDialog } from './PostDeleteDialog'
 import './PostActions.css'
 
 type Props = {
-  postId?: string
+  postId: string
   busy: boolean
   deleting: boolean
   pinned: boolean
   onPin: () => void
   onAlbum?: () => void
   favorite?: ReactNode
-  zip?: { token: string; postId: string }
+  zipToken?: string
   onEdit?: () => void
   onDelete?: () => void
 }
@@ -26,7 +27,7 @@ export function PostActions({
   pinned,
   onPin,
   onAlbum,
-  zip,
+  zipToken,
   favorite,
   onEdit,
   onDelete,
@@ -43,7 +44,6 @@ export function PostActions({
   }
 
   async function copyPostLink() {
-    if (!postId) return
     const url = new URL(`/posts/${encodeURIComponent(postId)}`, window.location.origin).href
     try {
       await navigator.clipboard.writeText(url)
@@ -60,13 +60,9 @@ export function PostActions({
     if (menu.current) menu.current.open = false
   }
 
-  async function confirmDelete() {
-    const panel = dialog.current
-    if (!panel?.open) return
-    panel.close()
-    // Дождаться закрытия, пока быстрый ответ API не убрал карточку вместе с диалогом.
-    await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished))
-    if (panel.isConnected) onDelete?.()
+  function runFromMenu(action: () => void) {
+    closeMenu()
+    action()
   }
 
   return (
@@ -89,14 +85,7 @@ export function PostActions({
           <Ellipsis size={22} aria-hidden="true" />
         </summary>
         <div className="post-actions-menu">
-          <Button
-            variant="plain"
-            disabled={busy}
-            onClick={() => {
-              closeMenu()
-              onPin()
-            }}
-          >
+          <Button variant="plain" disabled={busy} onClick={() => runFromMenu(onPin)}>
             {pinned ? (
               <PinOff size={17} aria-hidden="true" />
             ) : (
@@ -105,11 +94,9 @@ export function PostActions({
             {pinned ? 'Открепить' : 'Закрепить'}
           </Button>
           {favorite}
-          {postId && (
-            <Button variant="plain" disabled={busy} onClick={() => void copyPostLink()}>
-              <Link2 size={17} aria-hidden="true" /> Скопировать ссылку
-            </Button>
-          )}
+          <Button variant="plain" disabled={busy} onClick={() => void copyPostLink()}>
+            <Link2 size={17} aria-hidden="true" /> Скопировать ссылку
+          </Button>
           {manualLink && (
             <input
               className="post-action-share-url"
@@ -120,37 +107,23 @@ export function PostActions({
             />
           )}
           {onAlbum && (
-            <Button
-              variant="plain"
-              disabled={busy}
-              onClick={() => {
-                closeMenu()
-                onAlbum()
-              }}
-            >
+            <Button variant="plain" disabled={busy} onClick={() => runFromMenu(onAlbum)}>
               <FolderOpen size={17} aria-hidden="true" /> В альбом…
             </Button>
           )}
-          {zip && (
+          {zipToken && (
             <Button
               variant="plain"
               disabled={busy}
               aria-disabled={downloading || undefined}
-              onClick={() => void downloadPost(zip.token, zip.postId)}
+              onClick={() => void downloadPost(zipToken, postId)}
             >
               <Download size={17} aria-hidden="true" />
               {downloading ? 'Готовим ZIP…' : 'Скачать все фото (ZIP)'}
             </Button>
           )}
           {onEdit && (
-            <Button
-              variant="plain"
-              disabled={busy}
-              onClick={() => {
-                closeMenu()
-                onEdit()
-              }}
-            >
+            <Button variant="plain" disabled={busy} onClick={() => runFromMenu(onEdit)}>
               <Pencil size={17} aria-hidden="true" /> Редактировать
             </Button>
           )}
@@ -166,30 +139,13 @@ export function PostActions({
           )}
         </div>
       </details>
-      <dialog
-        ref={dialog}
-        className="post-delete-dialog"
-        aria-label="Удалить запись?"
-        onClose={() => trigger.current?.focus()}
-      >
-        <span className="post-delete-icon" aria-hidden="true">
-          <Trash2 size={22} />
-        </span>
-        <h2>Удалить запись?</h2>
-        <p>Запись исчезнет из ленты у обоих. Восстановить её не получится.</p>
-        <form method="dialog">
-          <Button variant="plain" type="submit" className="post-delete-cancel">
-            Отмена
-          </Button>
-          <Button
-            variant="plain"
-            className="post-delete-confirm"
-            onClick={() => void confirmDelete()}
-          >
-            Удалить запись
-          </Button>
-        </form>
-      </dialog>
+      {onDelete && (
+        <PostDeleteDialog
+          dialog={dialog}
+          onClose={() => trigger.current?.focus()}
+          onDelete={onDelete}
+        />
+      )}
       {downloading && (
         <span className="sr-only" role="status">
           Готовим ZIP…

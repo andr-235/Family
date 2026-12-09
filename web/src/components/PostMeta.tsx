@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Avatar } from '../../components/Avatar'
+import { Avatar } from './Avatar'
 import './PostMeta.css'
 
 type Props = { author: string; avatar?: string; createdAt: string; actions?: ReactNode }

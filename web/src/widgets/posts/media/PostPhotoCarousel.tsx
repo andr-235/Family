@@ -1,4 +1,3 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { Photo } from '../../../api/posts'
 import { usePhotoCarousel } from '../../../hooks/usePhotoCarousel'
@@ -6,6 +5,7 @@ import { usePhotoSwipe } from '../../../hooks/usePhotoSwipe'
 import { Button } from '../../../components/Button'
 import { PhotoViewer } from './PhotoViewer'
 import { PostPhoto } from './PostPhoto'
+import { photoDirections } from './photoDirections'
 import './PostPhotoCarousel.css'
 
 type Props = { photos: Photo[]; token: string; initialPhotoId?: string }
@@ -16,22 +16,6 @@ export function PostPhotoCarousel({ photos, token, initialPhotoId }: Props) {
   const [viewing, setViewing] = useState<number | null>(null)
   const count = photos.length
   const swipe = usePhotoSwipe(count > 1, move)
-  const controls = [
-    {
-      direction: 'prev',
-      label: 'Предыдущее фото',
-      Icon: ChevronLeft,
-      step: -1,
-      disabled: index === 0,
-    },
-    {
-      direction: 'next',
-      label: 'Следующее фото',
-      Icon: ChevronRight,
-      step: 1,
-      disabled: index === count - 1,
-    },
-  ]
   if (count === 0) return null
 
   function moveViewer(step: number) {
@@ -70,14 +54,14 @@ export function PostPhotoCarousel({ photos, token, initialPhotoId }: Props) {
               <span key={photo.id} data-active={index === position} />
             ))}
           </div>
-          {controls.map(({ direction, label, Icon, step, disabled }) => (
+          {photoDirections.map(({ direction, label, Icon, step }) => (
             <Button
               key={direction}
               variant="plain"
               className={`feed-photo-${direction}`}
               aria-label={label}
               onClick={() => move(step)}
-              disabled={disabled}
+              disabled={!photos[index + step]}
               aria-disabled={pending || undefined}
             >
               <Icon aria-hidden="true" />

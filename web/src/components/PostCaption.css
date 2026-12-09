@@ -11,9 +11,3 @@
 .post-caption-toggle:is(:hover, :focus-visible) {
   color: var(--ink);
 }
-
-.post-event-date {
-  margin: 0 4px 10px;
-  color: #bfb6c8;
-  font-size: 0.8125rem;
-}
