@@ -14,16 +14,22 @@ for (const { withVideo, failure } of [
   { withVideo: true, failure: 503 },
   { withVideo: true, failure: 404 },
 ]) {
-  test(`post retries media conditionally (video=${withVideo}, status=${failure})`, async ({ page }) => {
+  test(`post retries media conditionally (video=${withVideo}, status=${failure})`, async ({
+    page,
+  }) => {
     const calls: string[] = []
     await page.route('**/api/v1/**', async (route) => {
       const request = route.request()
       const path = new URL(request.url()).pathname
       if (path === '/api/v1/auth/login') {
-        return route.fulfill({ json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires } })
+        return route.fulfill({
+          json: { access_token: 'fixture-only', token_type: 'bearer', expires_at: expires },
+        })
       }
       if (path === '/api/v1/me') {
-        return route.fulfill({ json: { id: accountId, login: 'owner', role: 'owner', created_at: expires } })
+        return route.fulfill({
+          json: { id: accountId, login: 'owner', role: 'owner', created_at: expires },
+        })
       }
       if (path === '/api/v1/profiles') return route.fulfill({ json: [] })
       if (path === '/api/v1/photos') {
@@ -43,9 +49,16 @@ for (const { withVideo, failure } of [
       }
       if (path === '/api/v1/posts' && request.method() === 'POST') {
         expect(request.headers()['content-type']).toMatch(/^application\/json/)
-        expect(request.postDataJSON()).toEqual({ text: 'Фото для проверки', attachments: [{ type: 'photo', id: photoId }, ...(withVideo ? [{ type: 'video', id: videoId }] : [])] })
+        expect(request.postDataJSON()).toEqual({
+          text: 'Фото для проверки',
+          attachments: [
+            { type: 'photo', id: photoId },
+            ...(withVideo ? [{ type: 'video', id: videoId }] : []),
+          ],
+        })
         calls.push('publish')
-        if (calls.filter((call) => call === 'publish').length === 1) return route.fulfill({ status: failure, json: { detail: 'Temporary' } })
+        if (calls.filter((call) => call === 'publish').length === 1)
+          return route.fulfill({ status: failure, json: { detail: 'Temporary' } })
         return route.fulfill({ status: 201, json: { id: 'fixture-post' } })
       }
       if (path === '/api/v1/posts') return route.fulfill({ json: { items: [], next_cursor: null } })
@@ -58,10 +71,14 @@ for (const { withVideo, failure } of [
     await page.getByRole('button', { name: 'Войти', exact: true }).click()
     await page.getByRole('button', { name: 'Новая запись', exact: true }).click()
     await page.getByLabel('Текст или подпись к фото').fill('Фото для проверки')
-    await page.getByLabel('Добавить фото').setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: png })
+    await page
+      .getByLabel('Добавить фото')
+      .setInputFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: png })
     if (withVideo) {
       await page.getByLabel('Добавить видео').setInputFiles({
-        name: 'fixture.mp4', mimeType: 'video/mp4', buffer: Buffer.from('mock video'),
+        name: 'fixture.mp4',
+        mimeType: 'video/mp4',
+        buffer: Buffer.from('mock video'),
       })
     }
     await page.getByRole('button', { name: 'Опубликовать', exact: true }).click()

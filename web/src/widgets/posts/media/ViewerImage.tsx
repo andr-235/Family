@@ -22,15 +22,30 @@ export function ViewerImage({ token, photoId, alt, heif }: ImageProps) {
       {photo && 'url' in photo ? (
         <>
           <img src={photo.url} alt={alt} draggable={false} />
-          {heif ? <Button variant="plain" className="photo-viewer-download" disabled={downloading}
-            onClick={() => void saveHeif()} aria-label="Скачать оригинал фото">
-            <Download size={22} aria-hidden="true" />
-          </Button> : <a className="photo-viewer-download" href={photo.url}
-            download={`family-${photoId}.${photo.extension}`} aria-label="Скачать оригинал фото">
-            <Download size={22} aria-hidden="true" />
-          </a>}
+          {heif ? (
+            <Button
+              variant="plain"
+              className="photo-viewer-download"
+              disabled={downloading}
+              onClick={() => void saveHeif()}
+              aria-label="Скачать оригинал фото"
+            >
+              <Download size={22} aria-hidden="true" />
+            </Button>
+          ) : (
+            <a
+              className="photo-viewer-download"
+              href={photo.url}
+              download={`family-${photoId}.${photo.extension}`}
+              aria-label="Скачать оригинал фото"
+            >
+              <Download size={22} aria-hidden="true" />
+            </a>
+          )}
         </>
-      ) : <span role="status">{photo ? 'Фото недоступно' : 'Загружаем оригинал…'}</span>}
+      ) : (
+        <span role="status">{photo ? 'Фото недоступно' : 'Загружаем оригинал…'}</span>
+      )}
     </div>
   )
 }

@@ -12,9 +12,16 @@
   transition: color 440ms ease;
 }
 
-button.post-like:not(:disabled) { cursor: pointer; }
-button.post-like:disabled { opacity: 0.65; }
-button.post-like:focus-visible { outline: 2px solid #e8bbd4; outline-offset: -2px; }
+button.post-like:not(:disabled) {
+  cursor: pointer;
+}
+button.post-like:disabled {
+  opacity: 0.65;
+}
+button.post-like:focus-visible {
+  outline: 2px solid #e8bbd4;
+  outline-offset: -2px;
+}
 
 .post-like--active,
 button.post-like:hover:not(:disabled) {
@@ -22,17 +29,35 @@ button.post-like:hover:not(:disabled) {
   transition-duration: 360ms;
 }
 
-.post-like--filled svg { fill: currentColor; }
-
-@media (prefers-reduced-motion: reduce) {
-  .post-like, button.post-like:hover:not(:disabled) { transition: none; }
+.post-like--filled svg {
+  fill: currentColor;
 }
 
-.post-like-controls { display: flex; align-items: flex-start; }
-.post-like-picker { position: relative; }
-.post-like-picker summary { cursor: pointer; list-style: none; }
-.post-like-picker summary::-webkit-details-marker { display: none; }
-.post-like-picker summary:focus-visible { outline: 2px solid #e8bbd4; outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .post-like,
+  button.post-like:hover:not(:disabled) {
+    transition: none;
+  }
+}
+
+.post-like-controls {
+  display: flex;
+  align-items: flex-start;
+}
+.post-like-picker {
+  position: relative;
+}
+.post-like-picker summary {
+  cursor: pointer;
+  list-style: none;
+}
+.post-like-picker summary::-webkit-details-marker {
+  display: none;
+}
+.post-like-picker summary:focus-visible {
+  outline: 2px solid #e8bbd4;
+  outline-offset: -2px;
+}
 .post-like-options {
   position: absolute;
   z-index: 3;
@@ -43,4 +68,6 @@ button.post-like:hover:not(:disabled) {
   border-radius: 14px;
   background: #191725;
 }
-.post-like-options .post-like { margin-top: 0; }
+.post-like-options .post-like {
+  margin-top: 0;
+}

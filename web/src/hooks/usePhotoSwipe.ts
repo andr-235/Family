@@ -2,8 +2,10 @@ import type { DOMAttributes } from 'react'
 import { useRef } from 'react'
 
 type Gesture = { id: number; x: number; y: number }
-type Handlers = Pick<DOMAttributes<HTMLDivElement>,
-  'onPointerDown' | 'onPointerUp' | 'onPointerCancel' | 'onClickCapture'>
+type Handlers = Pick<
+  DOMAttributes<HTMLDivElement>,
+  'onPointerDown' | 'onPointerUp' | 'onPointerCancel' | 'onClickCapture'
+>
 
 export function usePhotoSwipe(enabled: boolean, move: (step: number) => void): Handlers {
   const start = useRef<Gesture | null>(null)
@@ -15,8 +17,11 @@ export function usePhotoSwipe(enabled: boolean, move: (step: number) => void): H
       ignoreClick.current = false
       start.current = null
       if (!enabled || event.pointerType !== 'touch') return
-      if (event.target instanceof Element &&
-        event.target.closest('dialog') !== event.currentTarget.closest('dialog')) return
+      if (
+        event.target instanceof Element &&
+        event.target.closest('dialog') !== event.currentTarget.closest('dialog')
+      )
+        return
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
     },
     onPointerUp(event) {

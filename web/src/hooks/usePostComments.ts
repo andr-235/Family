@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { HttpError } from '../api/client'
-import { createComment, deleteComment, getPostComments, markCommentsRead, updateComment } from '../api/comments'
+import {
+  createComment,
+  deleteComment,
+  getPostComments,
+  markCommentsRead,
+  updateComment,
+} from '../api/comments'
 import type { CommentsPage, PostComment } from '../api/comments'
 
-async function markPageRead(token: string, page: CommentsPage, unreadId: string | null, signal: AbortSignal) {
+async function markPageRead(
+  token: string,
+  page: CommentsPage,
+  unreadId: string | null,
+  signal: AbortSignal,
+) {
   const last = page.items.at(-1)
   if (last) {
     try {
@@ -13,10 +24,18 @@ async function markPageRead(token: string, page: CommentsPage, unreadId: string 
       return false
     }
   }
-  return !signal.aborted && (page.next_offset === null || page.items.some((item) => item.id === unreadId))
+  return (
+    !signal.aborted &&
+    (page.next_offset === null || page.items.some((item) => item.id === unreadId))
+  )
 }
 
-export function usePostComments(token: string, postId: string, unreadId: string | null, initiallyOpen = false) {
+export function usePostComments(
+  token: string,
+  postId: string,
+  unreadId: string | null,
+  initiallyOpen = false,
+) {
   const [open, setOpen] = useState(initiallyOpen)
   const [seenId, setSeenId] = useState<string | null>(null)
   const unread = Boolean(unreadId && seenId !== unreadId)
@@ -39,17 +58,19 @@ export function usePostComments(token: string, postId: string, unreadId: string 
     const controller = new AbortController()
     request.current = controller
     const { signal } = controller
-    void getPostComments(token, postId, 0, signal).then(async (page) => {
-      if (signal.aborted) return
-      setItems(page.items)
-      setNextOffset(page.next_offset)
-      setPageError('')
-      setLoadingMore(false)
-      loadingPage.current = false
-      if (await markPageRead(token, page, unreadId, signal)) setSeenId(unreadId)
-    }).catch(() => {
-      if (!signal.aborted) setError('Не удалось загрузить комментарии.')
-    })
+    void getPostComments(token, postId, 0, signal)
+      .then(async (page) => {
+        if (signal.aborted) return
+        setItems(page.items)
+        setNextOffset(page.next_offset)
+        setPageError('')
+        setLoadingMore(false)
+        loadingPage.current = false
+        if (await markPageRead(token, page, unreadId, signal)) setSeenId(unreadId)
+      })
+      .catch(() => {
+        if (!signal.aborted) setError('Не удалось загрузить комментарии.')
+      })
     return () => {
       request.current = null
       controller.abort()
@@ -136,7 +157,7 @@ export function usePostComments(token: string, postId: string, unreadId: string 
     await mutate(async (signal) => {
       const updated = await updateComment(token, id, text, signal)
       if (signal.aborted) return
-      setItems((current) => current?.map((item) => item.id === id ? updated : item) ?? null)
+      setItems((current) => current?.map((item) => (item.id === id ? updated : item)) ?? null)
       setEditing(null)
     }, 'Не удалось сохранить комментарий.')
   }
@@ -151,8 +172,25 @@ export function usePostComments(token: string, postId: string, unreadId: string 
   }
 
   return {
-    open, items, error, draft, setDraft, busy: busy || loadingMore, editing, setEditing,
-    replyToId, setReplyToId, saveEdit, toggle, retry, publish, remove, unread,
-    hasMore: nextOffset !== null, loadingMore, loadMore, pageError,
+    open,
+    items,
+    error,
+    draft,
+    setDraft,
+    busy: busy || loadingMore,
+    editing,
+    setEditing,
+    replyToId,
+    setReplyToId,
+    saveEdit,
+    toggle,
+    retry,
+    publish,
+    remove,
+    unread,
+    hasMore: nextOffset !== null,
+    loadingMore,
+    loadMore,
+    pageError,
   }
 }

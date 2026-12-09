@@ -1,7 +1,17 @@
-.albums-create, .albums-create label, .album-dialog label { display: grid; gap: 8px; }
-.albums-create { margin: 24px 0; gap: 14px; }
+.albums-create,
+.albums-create label,
+.album-dialog label {
+  display: grid;
+  gap: 8px;
+}
+.albums-create {
+  margin: 24px 0;
+  gap: 14px;
+}
 
-.albums-create input, .album-dialog select, .album-action input {
+.albums-create input,
+.album-dialog select,
+.album-action input {
   min-height: 48px;
   min-width: 0;
   width: 100%;
@@ -13,23 +23,93 @@
   font: inherit;
 }
 
-.albums-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; list-style: none; padding: 0; }
-.albums-list .album-tile { width: 100%; display: grid; gap: 8px; padding: 6px; text-align: start; overflow: hidden; }
-.album-cover { display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px; background: #e6d9fc12; color: #bfb6c8; }
-.album-cover img { width: 100%; height: 100%; object-fit: cover; }
-.album-title { min-width: 0; padding: 2px 6px 6px; overflow-wrap: anywhere; }
-.album-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
-.album-tools button { display: inline-flex; align-items: center; gap: 6px; }
-.album-action :is(p, label) { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.album-action label { margin: 12px 0; }
-.albums-pages { display: flex; justify-content: center; gap: 12px; }
-.albums-pages:not(:empty) { margin-top: 20px; }
-.albums-state { color: #bfb6c8; margin: 22px 0; }
-.album-dialog select { margin-bottom: 12px; }
-.album-dialog .album-dialog-save { min-height: 44px; padding: 6px 12px; }
+.albums-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+}
+.albums-list .album-tile {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  padding: 6px;
+  text-align: start;
+  overflow: hidden;
+}
+.album-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #e6d9fc12;
+  color: #bfb6c8;
+}
+.album-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.album-title {
+  min-width: 0;
+  padding: 2px 6px 6px;
+  overflow-wrap: anywhere;
+}
+.album-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.album-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.album-action :is(p, label) {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.album-action label {
+  margin: 12px 0;
+}
+.albums-state {
+  color: #bfb6c8;
+  margin: 22px 0;
+}
+.album-dialog select {
+  margin-bottom: 12px;
+}
+.album-dialog .album-dialog-save {
+  min-height: 44px;
+  padding: 6px 12px;
+}
 
-.album-contents fieldset { border: 0; padding: 0; margin: 14px 0; min-width: 0; }
-.album-contents .album-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 4px 0; }
-.album-choice input { flex: 0 0 auto; accent-color: #b97fdc; }
-.album-choice .album-cover { width: 42px; height: 42px; flex-basis: 42px; }
-.album-choice > span { min-width: 0; overflow-wrap: anywhere; }
+.album-contents fieldset {
+  border: 0;
+  padding: 0;
+  margin: 14px 0;
+  min-width: 0;
+}
+.album-contents .album-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 4px 0;
+}
+.album-choice input {
+  flex: 0 0 auto;
+  accent-color: #b97fdc;
+}
+.album-choice .album-cover {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+}
+.album-choice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

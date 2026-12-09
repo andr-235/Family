@@ -9,7 +9,9 @@ type Props = ComponentProps<'input'> & {
 export function Input({ id, label, className, ...props }: Props) {
   return (
     <>
-      <label className="sr-only" htmlFor={id}>{label}</label>
+      <label className="sr-only" htmlFor={id}>
+        {label}
+      </label>
       <input {...props} id={id} className={className ? `input ${className}` : 'input'} />
     </>
   )

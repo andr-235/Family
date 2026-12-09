@@ -11,14 +11,28 @@ import type { Post, PostDetail } from '../api/posts'
 type PageParam = number | string | null
 type Page = { items: Post[]; next: PageParam }
 type PostUpdate = Post | null | ((current: Post) => Post)
-const defaultFilters = { mainFeed: false, archive: false, archiveMonth: '', memoriesDay: '', favorites: false }
+const defaultFilters = {
+  mainFeed: false,
+  archive: false,
+  archiveMonth: '',
+  memoriesDay: '',
+  favorites: false,
+}
 const feedKey = ['post-pages', { ...defaultFilters, mainFeed: true }] as const
 
 export function updateFeedPost(queryClient: QueryClient, post: Post) {
-  replaceCachedPost(queryClient, feedKey, post.id, ({ album, is_new }) => ({ ...post, album, is_new }))
+  replaceCachedPost(queryClient, feedKey, post.id, ({ album, is_new }) => ({
+    ...post,
+    album,
+    is_new,
+  }))
 }
 
-export function updateCachedPostLike(queryClient: QueryClient, postId: string, like: LikeType | null) {
+export function updateCachedPostLike(
+  queryClient: QueryClient,
+  postId: string,
+  like: LikeType | null,
+) {
   function withLike<T extends Post>(post: T): T {
     return post.id === postId && post.like !== like ? { ...post, like } : post
   }
@@ -27,11 +41,14 @@ export function updateCachedPostLike(queryClient: QueryClient, postId: string, l
       ? { ...page, items: page.items.map(withLike) }
       : page
   }
-  queryClient.setQueriesData<InfiniteData<Page, PageParam>>({ queryKey: ['post-pages'] }, (data) => {
-    if (!data) return
-    const pages = data.pages.map(updatePage)
-    if (pages.some((page, index) => page !== data.pages[index])) return { ...data, pages }
-  })
+  queryClient.setQueriesData<InfiniteData<Page, PageParam>>(
+    { queryKey: ['post-pages'] },
+    (data) => {
+      if (!data) return
+      const pages = data.pages.map(updatePage)
+      if (pages.some((page, index) => page !== data.pages[index])) return { ...data, pages }
+    },
+  )
   queryClient.setQueriesData<OffsetPage<Post>>({ queryKey: ['album-posts'] }, (page) => {
     if (!page) return
     const updated = updatePage(page)
@@ -54,7 +71,12 @@ export function usePostDetail(token: string, postId: string) {
   })
 }
 
-function replaceCachedPost(queryClient: QueryClient, queryKey: QueryKey, postId: string, replacement: PostUpdate) {
+function replaceCachedPost(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  postId: string,
+  replacement: PostUpdate,
+) {
   queryClient.setQueryData<InfiniteData<Page, PageParam>>(queryKey, (previous) => {
     if (!previous) return previous
     const pages = previous.pages.map((page) => {
@@ -67,7 +89,9 @@ function replaceCachedPost(queryClient: QueryClient, queryKey: QueryKey, postId:
       items.splice(index, 1, ...(next ? [next] : []))
       return { ...page, items }
     })
-    return pages.some((page, index) => page !== previous.pages[index]) ? { ...previous, pages } : previous
+    return pages.some((page, index) => page !== previous.pages[index])
+      ? { ...previous, pages }
+      : previous
   })
 }
 
@@ -106,11 +130,12 @@ export function usePostPages(token: string, filters: Partial<typeof defaultFilte
     return [...byId.values()]
   }, [query.data])
 
-  const status = query.isPending || query.isFetchingNextPage || (!query.data && query.isFetching)
-    ? 'loading'
-    : query.isFetchNextPageError || (query.isError && !query.data)
-      ? 'error'
-      : 'ready'
+  const status =
+    query.isPending || query.isFetchingNextPage || (!query.data && query.isFetching)
+      ? 'loading'
+      : query.isFetchNextPageError || (query.isError && !query.data)
+        ? 'error'
+        : 'ready'
 
   function showMore() {
     if (status === 'ready' && query.hasNextPage && !query.isFetching) {
@@ -137,7 +162,16 @@ export function usePostPages(token: string, filters: Partial<typeof defaultFilte
   }
 
   return {
-    posts, status, hasMore: query.hasNextPage, showMore, retry, reload, refresh, replacePost,
-    hasLoaded: query.data !== undefined, loadingMore: query.isFetchingNextPage, moreFailed: query.isFetchNextPageError,
+    posts,
+    status,
+    hasMore: query.hasNextPage,
+    showMore,
+    retry,
+    reload,
+    refresh,
+    replacePost,
+    hasLoaded: query.data !== undefined,
+    loadingMore: query.isFetchingNextPage,
+    moreFailed: query.isFetchNextPageError,
   }
 }

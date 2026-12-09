@@ -12,8 +12,17 @@ export async function listSessions(token: string, signal: AbortSignal) {
   return data
 }
 
-export async function changePassword(token: string, currentPassword: string, newPassword: string, signal: AbortSignal) {
-  await api.patch('/auth/password', { current_password: currentPassword, new_password: newPassword }, authenticated(token, signal))
+export async function changePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+  signal: AbortSignal,
+) {
+  await api.patch(
+    '/auth/password',
+    { current_password: currentPassword, new_password: newPassword },
+    authenticated(token, signal),
+  )
 }
 
 export async function revokeOtherSessions(token: string, signal: AbortSignal) {

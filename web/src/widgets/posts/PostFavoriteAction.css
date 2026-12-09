@@ -10,5 +10,11 @@
   background: transparent;
   cursor: pointer;
 }
-.favorite-action-compact:hover:not(:disabled) { background: #e6d9fc1e; color: var(--ink); }
-.favorite-action-compact:disabled { opacity: 0.6; cursor: default; }
+.favorite-action-compact:hover:not(:disabled) {
+  background: #e6d9fc1e;
+  color: var(--ink);
+}
+.favorite-action-compact:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

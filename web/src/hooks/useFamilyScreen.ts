@@ -3,7 +3,10 @@ import type { Post } from '../api/posts'
 
 export type FamilyScreen = 'feed' | 'new' | 'profile'
 
-type Screen = { name: FamilyScreen | 'security' | 'memories' | 'archive' | 'favorites' | 'search' | 'storage' }
+type Screen =
+  | {
+      name: FamilyScreen | 'security' | 'memories' | 'archive' | 'favorites' | 'search' | 'storage'
+    }
   | { name: 'albums'; albumId?: string }
   | { name: 'edit'; post: Post }
   | { name: 'linked-post'; postId: string }
@@ -16,7 +19,8 @@ function findFeedCard(postId: string) {
 
 export function useFamilyScreen(linkedPostId?: string) {
   const [screen, setScreen] = useState<Screen>(() =>
-    linkedPostId ? { name: 'linked-post', postId: linkedPostId } : { name: 'feed' })
+    linkedPostId ? { name: 'linked-post', postId: linkedPostId } : { name: 'feed' },
+  )
   const position = useRef<FeedPosition | null>(null)
 
   useLayoutEffect(() => {
@@ -27,7 +31,10 @@ export function useFamilyScreen(linkedPostId?: string) {
     }
     position.current = null
     const card = findFeedCard(saved.postId)
-    window.scrollTo(0, card ? window.scrollY + card.getBoundingClientRect().top - saved.top : saved.scrollY)
+    window.scrollTo(
+      0,
+      card ? window.scrollY + card.getBoundingClientRect().top - saved.top : saved.scrollY,
+    )
     if (saved.focus?.isConnected) saved.focus.focus({ preventScroll: true })
   }, [screen])
 
@@ -37,7 +44,9 @@ export function useFamilyScreen(linkedPostId?: string) {
       const card = findFeedCard(returnPostId)
       const focus = document.activeElement
       position.current = {
-        postId: returnPostId, top: card?.getBoundingClientRect().top ?? 0, scrollY: window.scrollY,
+        postId: returnPostId,
+        top: card?.getBoundingClientRect().top ?? 0,
+        scrollY: window.scrollY,
         focus: focus instanceof HTMLElement && card?.contains(focus) ? focus : undefined,
       }
     } else if (next.name !== 'feed') {
@@ -54,7 +63,8 @@ export function useFamilyScreen(linkedPostId?: string) {
     openProfile: () => show({ name: 'profile' }),
     openArchive: () => show({ name: 'archive' }),
     openAlbums: () => show({ name: 'albums' }),
-    openAlbumFromFeed: (albumId: string, postId: string) => show({ name: 'albums', albumId }, postId),
+    openAlbumFromFeed: (albumId: string, postId: string) =>
+      show({ name: 'albums', albumId }, postId),
     openMemories: () => show({ name: 'memories' }),
     openFavorites: () => show({ name: 'favorites' }),
     openSecurity: () => show({ name: 'security' }),

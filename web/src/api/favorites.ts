@@ -10,6 +10,15 @@ export async function getFavoritePosts(token: string, offset: number | null, sig
   return data
 }
 
-export async function setPostFavorite(token: string, postId: string, saved: boolean, signal: AbortSignal) {
-  await api.put(`/me/favorites/${encodeURIComponent(postId)}`, { saved }, authenticated(token, signal))
+export async function setPostFavorite(
+  token: string,
+  postId: string,
+  saved: boolean,
+  signal: AbortSignal,
+) {
+  await api.put(
+    `/me/favorites/${encodeURIComponent(postId)}`,
+    { saved },
+    authenticated(token, signal),
+  )
 }

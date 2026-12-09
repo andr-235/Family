@@ -14,12 +14,15 @@ export function useAlbumCover(albumId: string, token: string, onSaved: () => voi
   const [saving, setSaving] = useState(false)
 
   useEffect(() => () => pending.current?.abort(), [])
-  const choices = page && page !== 'error'
-    ? page.items.flatMap((post) => postPhotos(post).map((photo) => ({
-      id: photo.id,
-      label: `${post.text?.trim()?.slice(0, 60) || dateTime.format(new Date(post.created_at))} · фото ${photo.position}`,
-    })))
-    : []
+  const choices =
+    page && page !== 'error'
+      ? page.items.flatMap((post) =>
+          postPhotos(post).map((photo) => ({
+            id: photo.id,
+            label: `${post.text?.trim()?.slice(0, 60) || dateTime.format(new Date(post.created_at))} · фото ${photo.position}`,
+          })),
+        )
+      : []
 
   async function save() {
     if (pending.current || chosenCover === undefined) return

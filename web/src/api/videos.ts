@@ -14,8 +14,11 @@ export async function uploadVideo(
 
 export async function getVideo(token: string, videoId: string, signal: AbortSignal) {
   const { data } = await api.get<Blob>(uuidPath('/videos', videoId, 'Некорректный адрес видео'), {
-    ...authenticated(token, signal), responseType: 'blob', timeout: 120_000,
+    ...authenticated(token, signal),
+    responseType: 'blob',
+    timeout: 120_000,
   })
-  if (!['video/mp4', 'video/webm'].includes(data.type)) throw new Error('Неподдерживаемый тип видео')
+  if (!['video/mp4', 'video/webm'].includes(data.type))
+    throw new Error('Неподдерживаемый тип видео')
   return data
 }

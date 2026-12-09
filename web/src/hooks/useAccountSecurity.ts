@@ -17,13 +17,15 @@ export function useAccountSecurity(token: string) {
 
   useEffect(() => {
     const controller = new AbortController()
-    void listSessions(token, controller.signal).then((result) => {
-      if (controller.signal.aborted) return
-      setSessions(result)
-      setLoad('ready')
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoad('error')
-    })
+    void listSessions(token, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return
+        setSessions(result)
+        setLoad('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoad('error')
+      })
     return () => controller.abort()
   }, [token, attempt])
 
@@ -44,10 +46,12 @@ export function useAccountSecurity(token: string) {
       await request(controller.signal)
       if (controller.signal.aborted) return false
       setNotice({
-        action, error: false,
-        message: action === 'password'
-          ? 'Пароль изменён. Другие сеансы завершены.'
-          : 'Другие сеансы завершены. Этот остался активным.',
+        action,
+        error: false,
+        message:
+          action === 'password'
+            ? 'Пароль изменён. Другие сеансы завершены.'
+            : 'Другие сеансы завершены. Этот остался активным.',
       })
       retry()
       return true
@@ -55,10 +59,16 @@ export function useAccountSecurity(token: string) {
       if (controller.signal.aborted) return false
       const status = reason instanceof HttpError ? reason.status : undefined
       setNotice({
-        action, error: true,
-        message: status === 401 ? 'Этот сеанс уже завершён. Войди снова.'
-          : status === 403 && action === 'password' ? 'Текущий пароль неверен.'
-          : action === 'password' ? 'Не удалось изменить пароль.' : 'Не удалось завершить другие сеансы.',
+        action,
+        error: true,
+        message:
+          status === 401
+            ? 'Этот сеанс уже завершён. Войди снова.'
+            : status === 403 && action === 'password'
+              ? 'Текущий пароль неверен.'
+              : action === 'password'
+                ? 'Не удалось изменить пароль.'
+                : 'Не удалось завершить другие сеансы.',
       })
       return false
     } finally {
@@ -81,11 +91,19 @@ export function useAccountSecurity(token: string) {
       setNotice({ action: 'password', error: true, message: 'Новые пароли не совпадают.' })
       return
     }
-    if (await run('password', (signal) => changePassword(token, currentPassword, newPassword, signal))) form.reset()
+    if (
+      await run('password', (signal) => changePassword(token, currentPassword, newPassword, signal))
+    )
+      form.reset()
   }
 
   return {
-    sessions, load, busy, notice, retry, submitPassword,
+    sessions,
+    load,
+    busy,
+    notice,
+    retry,
+    submitPassword,
     leaveOtherSessions: () => run('sessions', (signal) => revokeOtherSessions(token, signal)),
   }
 }

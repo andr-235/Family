@@ -7,13 +7,20 @@
   padding: 22px 16px calc(92px + env(safe-area-inset-bottom));
   background:
     radial-gradient(ellipse at 2% 0%, var(--family-warm), transparent 290px),
-    radial-gradient(ellipse at 100% 0%, var(--family-cool), transparent 300px),
-    var(--surface);
+    radial-gradient(ellipse at 100% 0%, var(--family-cool), transparent 300px), var(--surface);
 }
 
-.family-profile { margin-top: 24px; }
-.family-profile h2 { margin: 0; overflow-wrap: anywhere; }
-.family-profile p { color: #bfb6c8; margin: 8px 0 24px; }
+.family-profile {
+  margin-top: 24px;
+}
+.family-profile h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.family-profile p {
+  color: #bfb6c8;
+  margin: 8px 0 24px;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .family-screen {
@@ -22,15 +29,29 @@
 }
 
 @keyframes family-screen-enter {
-  from { opacity: 0.45; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0.45;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.family-shell :is(.bottom-nav, .feed-carousel > button, .feed-photo-count,
-  .photo-viewer-trigger, .photo-viewer-close) {
+.family-shell
+  :is(
+    .bottom-nav,
+    .feed-carousel > button,
+    .feed-photo-count,
+    .photo-viewer-trigger,
+    .photo-viewer-close
+  ) {
   background: var(--glass-fill, linear-gradient(155deg, #42374db3, #171420ab));
   border: 1px solid #e6d9fc50;
-  box-shadow: inset 0 1px 0 #f1e7ff44, 0 4px 14px #13101a42;
+  box-shadow:
+    inset 0 1px 0 #f1e7ff44,
+    0 4px 14px #13101a42;
 }
 
 .family-shell .bottom-nav {
@@ -38,21 +59,48 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .family-shell :is(.bottom-nav, .feed-carousel > button, .feed-photo-count,
-    .photo-viewer-trigger, .photo-viewer-close) {
+  .family-shell
+    :is(
+      .bottom-nav,
+      .feed-carousel > button,
+      .feed-photo-count,
+      .photo-viewer-trigger,
+      .photo-viewer-close
+    ) {
     background: #232032;
   }
 }
 
-.family-shell :is(.bottom-nav-button:not(.button-gradient), .feed-carousel > button,
-  .photo-viewer-trigger, .photo-viewer-close, .page-header > button, .new-post-photos button) > svg {
+.family-shell
+  :is(
+    .bottom-nav-button:not(.button-gradient),
+    .feed-carousel > button,
+    .photo-viewer-trigger,
+    .photo-viewer-close,
+    .page-header > button,
+    .new-post-photos button
+  )
+  > svg {
   opacity: 0.72;
 }
 
-.family-shell :is(.bottom-nav-button:not(.button-gradient), .feed-carousel > button,
-  .photo-viewer-trigger, .photo-viewer-close, .page-header > button, .new-post-photos button):is(:hover, :focus-visible) > svg { opacity: 1; }
+.family-shell
+  :is(
+    .bottom-nav-button:not(.button-gradient),
+    .feed-carousel > button,
+    .photo-viewer-trigger,
+    .photo-viewer-close,
+    .page-header > button,
+    .new-post-photos button
+  ):is(:hover, :focus-visible)
+  > svg {
+  opacity: 1;
+}
 
-.family-profile-actions { display: grid; gap: 16px; }
+.family-profile-actions {
+  display: grid;
+  gap: 16px;
+}
 .family-profile-link {
   min-height: 48px;
   padding: 8px 16px;
@@ -62,4 +110,6 @@
   color: var(--ink);
   text-align: left;
 }
-.family-profile-link:hover:not(:disabled) { background: #30263c; }
+.family-profile-link:hover:not(:disabled) {
+  background: #30263c;
+}

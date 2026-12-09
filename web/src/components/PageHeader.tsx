@@ -16,7 +16,13 @@ export function PageHeader({ title, back, trailing }: Props) {
   return (
     <header className="page-header">
       {back && (
-        <Button ref={back.ref} variant="plain" aria-label={back.label} disabled={back.disabled} onClick={back.onClick}>
+        <Button
+          ref={back.ref}
+          variant="plain"
+          aria-label={back.label}
+          disabled={back.disabled}
+          onClick={back.onClick}
+        >
           <ChevronLeft size={22} aria-hidden="true" />
         </Button>
       )}

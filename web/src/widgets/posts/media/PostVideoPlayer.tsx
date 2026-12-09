@@ -9,7 +9,13 @@ type Props = { token: string; video: PostVideo }
 export function PostVideoPlayer({ token, video }: Props) {
   const { url, loading, failed, load } = usePostVideo(token, video.id)
   return url ? (
-    <video className="post-video-player" controls playsInline src={url} aria-label="Видео в записи" />
+    <video
+      className="post-video-player"
+      controls
+      playsInline
+      src={url}
+      aria-label="Видео в записи"
+    />
   ) : (
     <div className="post-video-placeholder">
       <Button variant="plain" disabled={loading} onClick={load}>

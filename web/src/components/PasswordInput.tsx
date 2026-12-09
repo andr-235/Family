@@ -12,8 +12,12 @@ export function PasswordInput({ id, ...props }: Props) {
   return (
     <div className="password-field">
       <Input {...props} id={id} type={showPassword ? 'text' : 'password'} />
-      <Button variant="plain" className="password-toggle" aria-controls={id}
-        onClick={() => setShowPassword(!showPassword)}>
+      <Button
+        variant="plain"
+        className="password-toggle"
+        aria-controls={id}
+        onClick={() => setShowPassword(!showPassword)}
+      >
         {showPassword ? 'Скрыть' : 'Показать'}
       </Button>
     </div>

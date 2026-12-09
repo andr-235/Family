@@ -4,21 +4,37 @@ import type { Account, Session } from '../../api/auth'
 import { useAuthStore } from '../../stores/auth'
 import { FamilyScreens } from './FamilyScreens'
 
-type Props = { session: Session; account: Account; busy: boolean; linkedPostId?: string; onLogout: () => void }
+type Props = {
+  session: Session
+  account: Account
+  busy: boolean
+  linkedPostId?: string
+  onLogout: () => void
+}
 
 export default function SignedInFamily({ session, account, busy, linkedPostId, onLogout }: Props) {
   const [queryClient] = useState(() => new QueryClient())
 
-  useEffect(() => useAuthStore.subscribe((state) => {
-    if (state.signedIn?.session !== session) {
-      void queryClient.cancelQueries()
-      queryClient.clear()
-    }
-  }), [queryClient, session])
+  useEffect(
+    () =>
+      useAuthStore.subscribe((state) => {
+        if (state.signedIn?.session !== session) {
+          void queryClient.cancelQueries()
+          queryClient.clear()
+        }
+      }),
+    [queryClient, session],
+  )
 
   return (
     <QueryClientProvider client={queryClient}>
-      <FamilyScreens token={session.access_token} account={account} busy={busy} linkedPostId={linkedPostId} onLogout={onLogout} />
+      <FamilyScreens
+        token={session.access_token}
+        account={account}
+        busy={busy}
+        linkedPostId={linkedPostId}
+        onLogout={onLogout}
+      />
     </QueryClientProvider>
   )
 }

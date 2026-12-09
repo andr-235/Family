@@ -1,6 +1,17 @@
-.storage-usage { display: grid; gap: 12px; margin-top: 24px; }
-.storage-usage p { margin: 0; color: #bfb6c8; }
-.storage-usage-metrics { display: grid; gap: 8px; margin: 0; }
+.storage-usage {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+.storage-usage p {
+  margin: 0;
+  color: #bfb6c8;
+}
+.storage-usage-metrics {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
 .storage-usage-metrics div {
   display: flex;
   justify-content: space-between;
@@ -11,7 +22,9 @@
   border-radius: 16px;
   background: #232032;
 }
-.storage-usage-metrics div:first-child { font-weight: 650; }
+.storage-usage-metrics div:first-child {
+  font-weight: 650;
+}
 .storage-usage-metrics dd {
   margin: 0;
   white-space: nowrap;

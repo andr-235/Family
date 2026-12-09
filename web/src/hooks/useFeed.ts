@@ -25,15 +25,22 @@ function useNewPosts(token: string, active: boolean, newest: string | null) {
       if (document.visibilityState !== 'visible' || check.current) return
       const controller = new AbortController()
       check.current = controller
-      void getPosts(token, null, controller.signal, { cursor: null }).then(({ items }) => {
-        if (!controller.signal.aborted && newest !== null && items.some((post) => postOrder(post) > newest)) {
-          setAvailable(true)
-        }
-      }).catch(() => {
-        // A failed background check must not replace the visible feed.
-      }).finally(() => {
-        if (check.current === controller) check.current = null
-      })
+      void getPosts(token, null, controller.signal, { cursor: null })
+        .then(({ items }) => {
+          if (
+            !controller.signal.aborted &&
+            newest !== null &&
+            items.some((post) => postOrder(post) > newest)
+          ) {
+            setAvailable(true)
+          }
+        })
+        .catch(() => {
+          // A failed background check must not replace the visible feed.
+        })
+        .finally(() => {
+          if (check.current === controller) check.current = null
+        })
     }
 
     if (returned) checkFirstPage()
@@ -81,9 +88,12 @@ export function useFeed(token: string, active: boolean) {
   const operation = useRef<AbortController | null>(null)
   const [action, setAction] = useState<FeedAction | null>(null)
 
-  useEffect(() => () => {
-    operation.current?.abort()
-  }, [])
+  useEffect(
+    () => () => {
+      operation.current?.abort()
+    },
+    [],
+  )
 
   function showNewPosts() {
     newPosts.clear()
@@ -116,45 +126,66 @@ export function useFeed(token: string, active: boolean) {
 
   function markSeen() {
     if (unseenId === null) return
-    return run({ kind: 'seen' }, async (signal) => {
-      await markPostsSeen(token, unseenId, signal)
-      if (!signal.aborted) await pages.refresh()
-    }, (error) => {
-      refreshIfMissing(error)
-      toast.error('Не удалось отметить записи просмотренными.')
-    })
+    return run(
+      { kind: 'seen' },
+      async (signal) => {
+        await markPostsSeen(token, unseenId, signal)
+        if (!signal.aborted) await pages.refresh()
+      },
+      (error) => {
+        refreshIfMissing(error)
+        toast.error('Не удалось отметить записи просмотренными.')
+      },
+    )
   }
 
   function remove(postId: string) {
-    return run({ kind: 'delete', postId }, async (signal) => {
-      await deletePost(token, postId, signal)
-      if (signal.aborted) return
-      pages.replacePost(postId, null)
-      toast.success('Запись удалена.')
-    }, (error) => {
-      toast.error(error instanceof HttpError && error.status === 403
-        ? 'Удалить запись может только её автор.'
-        : 'Не удалось удалить запись. Попробуй ещё раз.')
-    })
+    return run(
+      { kind: 'delete', postId },
+      async (signal) => {
+        await deletePost(token, postId, signal)
+        if (signal.aborted) return
+        pages.replacePost(postId, null)
+        toast.success('Запись удалена.')
+      },
+      (error) => {
+        toast.error(
+          error instanceof HttpError && error.status === 403
+            ? 'Удалить запись может только её автор.'
+            : 'Не удалось удалить запись. Попробуй ещё раз.',
+        )
+      },
+    )
   }
 
   function togglePin(postId: string, pinned: boolean) {
-    return run({ kind: 'pin' }, async (signal) => {
-      await setPostPin(token, postId, !pinned, signal)
-      if (signal.aborted) return
-      newPosts.clear()
-      pages.reload()
-      if (!pinned) window.scrollTo(0, 0)
-      toast.success(pinned ? 'Запись откреплена.' : 'Запись закреплена для обоих.')
-    }, (error) => {
-      refreshIfMissing(error)
-      toast.error('Не удалось изменить закрепление.')
-    })
+    return run(
+      { kind: 'pin' },
+      async (signal) => {
+        await setPostPin(token, postId, !pinned, signal)
+        if (signal.aborted) return
+        newPosts.clear()
+        pages.reload()
+        if (!pinned) window.scrollTo(0, 0)
+        toast.success(pinned ? 'Запись откреплена.' : 'Запись закреплена для обоих.')
+      },
+      (error) => {
+        refreshIfMissing(error)
+        toast.error('Не удалось изменить закрепление.')
+      },
+    )
   }
 
   return {
-    ...pages, remove, deletingId: action?.kind === 'delete' ? action.postId : null,
-    togglePin, pinning: action?.kind === 'pin', newPosts: newPosts.available, showNewPosts,
-    hasUnseen: unseenId !== null, markingSeen: action?.kind === 'seen', markSeen,
+    ...pages,
+    remove,
+    deletingId: action?.kind === 'delete' ? action.postId : null,
+    togglePin,
+    pinning: action?.kind === 'pin',
+    newPosts: newPosts.available,
+    showNewPosts,
+    hasUnseen: unseenId !== null,
+    markingSeen: action?.kind === 'seen',
+    markSeen,
   }
 }

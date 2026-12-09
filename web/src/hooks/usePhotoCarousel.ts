@@ -10,7 +10,10 @@ type Selection = {
 
 export function usePhotoCarousel(photos: Photo[], initialPhotoId?: string) {
   const [selection, setSelection] = useState<Selection>(() => ({
-    index: Math.max(0, photos.findIndex((photo) => photo.id === initialPhotoId)),
+    index: Math.max(
+      0,
+      photos.findIndex((photo) => photo.id === initialPhotoId),
+    ),
     requested: null,
     previous: null,
     failed: false,
@@ -19,8 +22,15 @@ export function usePhotoCarousel(photos: Photo[], initialPhotoId?: string) {
   const frames = [...new Set([previous, index, requested])].flatMap((position) => {
     if (position === null) return []
     const photo = photos[position]
-    return photo ? [{ photo, position, state: position === index ? 'current'
-      : position === requested ? 'pending' : 'previous' }] : []
+    return photo
+      ? [
+          {
+            photo,
+            position,
+            state: position === index ? 'current' : position === requested ? 'pending' : 'previous',
+          },
+        ]
+      : []
   })
 
   function move(step: number) {

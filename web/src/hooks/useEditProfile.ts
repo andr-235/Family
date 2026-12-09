@@ -36,10 +36,15 @@ export function useEditProfile(token: string, initialName: string, refresh: () =
     } catch (reason) {
       if (!controller.signal.aborted) {
         const status = reason instanceof HttpError ? reason.status : undefined
-        setError(status === 415 ? 'Выбери обычное изображение JPEG, PNG или WebP.'
-          : status === 413 ? 'Выбери фото до 2 МиБ.'
-            : status === 422 ? 'Проверь имя: до 60 символов без переносов строк.'
-              : 'Не удалось сохранить изменения. Попробуй ещё раз.')
+        setError(
+          status === 415
+            ? 'Выбери обычное изображение JPEG, PNG или WebP.'
+            : status === 413
+              ? 'Выбери фото до 2 МиБ.'
+              : status === 422
+                ? 'Проверь имя: до 60 символов без переносов строк.'
+                : 'Не удалось сохранить изменения. Попробуй ещё раз.',
+        )
       }
       return false
     } finally {
@@ -49,9 +54,15 @@ export function useEditProfile(token: string, initialName: string, refresh: () =
   }
 
   return {
-    name, setName, file, choose, error, busy,
+    name,
+    setName,
+    file,
+    choose,
+    error,
+    busy,
     saveName: () => mutate((signal) => setDisplayName(token, name.trim() || null, signal)),
-    saveAvatar: () => file ? mutate((signal) => uploadAvatar(token, file, signal)) : Promise.resolve(false),
+    saveAvatar: () =>
+      file ? mutate((signal) => uploadAvatar(token, file, signal)) : Promise.resolve(false),
     clearAvatar: () => mutate((signal) => removeAvatar(token, signal)),
   }
 }

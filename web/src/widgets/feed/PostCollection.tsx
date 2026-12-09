@@ -22,7 +22,17 @@ type Props = {
 }
 
 export function PostCollection({
-  title, loadingText, errorText, emptyText, moreText, token, account, onBack, page, labelFor, actionsFor,
+  title,
+  loadingText,
+  errorText,
+  emptyText,
+  moreText,
+  token,
+  account,
+  onBack,
+  page,
+  labelFor,
+  actionsFor,
 }: Props) {
   const { posts, status, hasMore, showMore, retry } = page
 
@@ -30,8 +40,14 @@ export function PostCollection({
     <main>
       <PageHeader title={title} back={{ label: 'Назад в профиль', onClick: onBack }} />
       {posts.map((post) => (
-        <PostCard key={post.id} post={post} token={token} account={account}
-          label={labelFor?.(post)} actions={actionsFor?.(post)} />
+        <PostCard
+          key={post.id}
+          post={post}
+          token={token}
+          account={account}
+          label={labelFor?.(post)}
+          actions={actionsFor?.(post)}
+        />
       ))}
       <div className="feed-state" aria-busy={status === 'loading'}>
         {status === 'loading' && <p role="status">{loadingText}</p>}

@@ -18,8 +18,13 @@ type DraftPhoto = Preview | { id: string }
 type DraftVideo = File | { id: string } | null
 type UploadState = number | 'unknown' | 'processing' | null
 
-export function useNewPost(token: string, accountId: string, onPublished: (post?: Post) => void, post?: Post) {
-  const originalPhotos = useMemo(() => post ? postPhotos(post) : [], [post])
+export function useNewPost(
+  token: string,
+  accountId: string,
+  onPublished: (post?: Post) => void,
+  post?: Post,
+) {
+  const originalPhotos = useMemo(() => (post ? postPhotos(post) : []), [post])
   const originalVideo = post ? postVideo(post) : null
   const [photos, setPhotos] = useState<DraftPhoto[]>(() => originalPhotos.map(({ id }) => ({ id })))
   const [video, setVideo] = useState<DraftVideo>(originalVideo)
@@ -27,7 +32,9 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
   const [eventDate, setEventDate] = useState(post?.event_date ?? '')
   const [busy, setBusy] = useState(false)
   const [upload, setUpload] = useState<UploadState>(null)
-  const [submitError, setSubmitError] = useState<{ message: string; retryable: boolean } | null>(null)
+  const [submitError, setSubmitError] = useState<{ message: string; retryable: boolean } | null>(
+    null,
+  )
   const [loadingDraft, setLoadingDraft] = useState(!post)
   const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving')
   const latestSave = useRef(0)
@@ -54,30 +61,44 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
         setVideo(draft.video ?? null)
         setText(draft.text)
         setEventDate(draft.eventDate ?? '')
-        setPhotos(draft.files.map((file) => {
-          const url = URL.createObjectURL(file)
-          previews.current.add(url)
-          return { file, url }
-        }))
+        setPhotos(
+          draft.files.map((file) => {
+            const url = URL.createObjectURL(file)
+            previews.current.add(url)
+            return { file, url }
+          }),
+        )
       }
       setDraftStatus(available ? 'saved' : 'unavailable')
       setLoadingDraft(false)
     })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [accountId, post])
 
-  function saveDraft(nextText: string, nextPhotos: DraftPhoto[], nextDate = eventDate, nextVideo = video) {
+  function saveDraft(
+    nextText: string,
+    nextPhotos: DraftPhoto[],
+    nextDate = eventDate,
+    nextVideo = video,
+  ) {
     if (post) return
     const version = ++latestSave.current
-    const files = nextPhotos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
+    const files = nextPhotos.flatMap((photo) => ('file' in photo ? [photo.file] : []))
     setDraftStatus('saving')
-    const draft = nextText || files.length || nextDate || nextVideo
-      ? { text: nextText, files, eventDate: nextDate, video: nextVideo instanceof File ? nextVideo : undefined }
-      : null
-    void savePostDraft(accountId, draft)
-      .then((saved) => {
-        if (version === latestSave.current) setDraftStatus(saved ? 'saved' : 'unavailable')
-      })
+    const draft =
+      nextText || files.length || nextDate || nextVideo
+        ? {
+            text: nextText,
+            files,
+            eventDate: nextDate,
+            video: nextVideo instanceof File ? nextVideo : undefined,
+          }
+        : null
+    void savePostDraft(accountId, draft).then((saved) => {
+      if (version === latestSave.current) setDraftStatus(saved ? 'saved' : 'unavailable')
+    })
   }
 
   function discardDraft() {
@@ -180,13 +201,16 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
   const trimmedText = text.trim()
   const changedText = trimmedText !== (post?.text ?? '')
   const changedDate = eventDate !== (post?.event_date ?? '')
-  const changedPhotos = Boolean(post && (
-    photos.length !== originalPhotos.length
-    || photos.some((photo, index) => !('id' in photo) || photo.id !== originalPhotos[index]?.id)
-  ))
+  const changedPhotos = Boolean(
+    post &&
+    (photos.length !== originalPhotos.length ||
+      photos.some((photo, index) => !('id' in photo) || photo.id !== originalPhotos[index]?.id)),
+  )
   const changedVideo = video instanceof File || Boolean(originalVideo && !video)
-  const canPublish = Boolean((trimmedText || photos.length || video)
-    && (!post || changedText || changedPhotos || changedDate || changedVideo))
+  const canPublish = Boolean(
+    (trimmedText || photos.length || video) &&
+    (!post || changedText || changedPhotos || changedDate || changedVideo),
+  )
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -196,15 +220,19 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
     setBusy(true)
     setSubmitError(null)
     const uploadingVideo = video instanceof File ? video : undefined
-    const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
+    const files = photos.flatMap((photo) => ('file' in photo ? [photo.file] : []))
     const totalBytes = files.reduce((total, file) => total + file.size, uploadingVideo?.size ?? 0)
     setUpload(totalBytes > 0 ? 'unknown' : null)
     let sent = 0
     async function stageFile<T extends { expires_at: string }>(
       file: File,
       cache: WeakMap<File, T>,
-      send: (token: string, file: File, signal: AbortSignal,
-        progress: (loaded: number, total?: number) => void) => Promise<T>,
+      send: (
+        token: string,
+        file: File,
+        signal: AbortSignal,
+        progress: (loaded: number, total?: number) => void,
+      ) => Promise<T>,
     ) {
       let uploaded = cache.get(file)
       if (!uploaded || !(Date.parse(uploaded.expires_at) > Date.now() + 30_000)) {
@@ -214,7 +242,7 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
           uploaded = await send(token, file, controller.signal, (loaded, total) => {
             if (!active || controller.signal.aborted || !total || total <= 0) return
             const bytes = offset + file.size * Math.min(1, loaded / total)
-            setUpload(bytes >= totalBytes ? 'processing' : Math.floor(bytes / totalBytes * 100))
+            setUpload(bytes >= totalBytes ? 'processing' : Math.floor((bytes / totalBytes) * 100))
           })
           cache.set(file, uploaded)
         } finally {
@@ -246,9 +274,13 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
       let updated: Post | undefined
       if (post) {
         updated = await updatePost(
-          token, post.id, changedText ? trimmedText : undefined,
+          token,
+          post.id,
+          changedText ? trimmedText : undefined,
           changedPhotos || changedVideo ? photoIds : undefined,
-          controller.signal, changedDate ? eventDate : undefined, videoId,
+          controller.signal,
+          changedDate ? eventDate : undefined,
+          videoId,
         )
       } else {
         await createPost(token, trimmedText, photoIds, controller.signal, eventDate, videoId)
@@ -267,15 +299,24 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
         staged.current = new WeakMap<File, UploadedPhoto>()
         stagedVideos.current = new WeakMap<File, UploadedVideo>()
       }
-      const retryable = retryMedia || status === undefined || status === 408 || status === 429 || status >= 500
-      const message = status === 413 ? 'Максимум 20 МБ на файл.'
-        : status === 415 ? 'Фото или видео повреждено либо формат не поддерживается.'
-        : uploadingVideo && status === 422 ? 'Проверь, что видео длится не больше 30 секунд.'
-        : retryMedia ? 'Запись или одно из вложений недоступны. При повторе файлы загрузятся заново.'
-        : post && status === 404 ? 'Эта запись больше недоступна.'
-        : post && status === 403 ? 'Эту запись может изменить только автор.'
-        : post ? 'Не удалось сохранить изменения. Выбранные фото остались.'
-        : 'Не удалось опубликовать запись. Черновик не очищен.'
+      const retryable =
+        retryMedia || status === undefined || status === 408 || status === 429 || status >= 500
+      const message =
+        status === 413
+          ? 'Максимум 20 МБ на файл.'
+          : status === 415
+            ? 'Фото или видео повреждено либо формат не поддерживается.'
+            : uploadingVideo && status === 422
+              ? 'Проверь, что видео длится не больше 30 секунд.'
+              : retryMedia
+                ? 'Запись или одно из вложений недоступны. При повторе файлы загрузятся заново.'
+                : post && status === 404
+                  ? 'Эта запись больше недоступна.'
+                  : post && status === 403
+                    ? 'Эту запись может изменить только автор.'
+                    : post
+                      ? 'Не удалось сохранить изменения. Выбранные фото остались.'
+                      : 'Не удалось опубликовать запись. Черновик не очищен.'
       setSubmitError({ message, retryable })
     } finally {
       if (!controller.signal.aborted) {
@@ -287,8 +328,24 @@ export function useNewPost(token: string, accountId: string, onPublished: (post?
   }
 
   return {
-    photos, video, chooseVideo, removeVideo, text, eventDate, changeEventDate, busy: busy || loadingDraft, canPublish,
-    draftStatus, loadingDraft, discardDraft, upload, submitError,
-    addPhotos, removePhoto, movePhoto, changeText, publish,
+    photos,
+    video,
+    chooseVideo,
+    removeVideo,
+    text,
+    eventDate,
+    changeEventDate,
+    busy: busy || loadingDraft,
+    canPublish,
+    draftStatus,
+    loadingDraft,
+    discardDraft,
+    upload,
+    submitError,
+    addPhotos,
+    removePhoto,
+    movePhoto,
+    changeText,
+    publish,
   }
 }

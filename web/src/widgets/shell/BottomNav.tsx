@@ -15,10 +15,16 @@ export function BottomNav({ screen, onNavigate }: Props) {
   return (
     <nav className="bottom-nav" aria-label="Основная навигация">
       {items.map(({ screen: target, label, Icon }) => (
-        <Button key={target} variant={target === 'new' ? 'gradient' : 'plain'}
-          className={target === 'new' ? 'bottom-nav-button button-outline-pulse' : 'bottom-nav-button'} aria-label={label}
+        <Button
+          key={target}
+          variant={target === 'new' ? 'gradient' : 'plain'}
+          className={
+            target === 'new' ? 'bottom-nav-button button-outline-pulse' : 'bottom-nav-button'
+          }
+          aria-label={label}
           aria-current={target === screen ? 'page' : undefined}
-          onClick={() => onNavigate(target)}>
+          onClick={() => onNavigate(target)}
+        >
           <Icon aria-hidden="true" size={23} />
         </Button>
       ))}

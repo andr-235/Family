@@ -13,11 +13,13 @@ export function useAlbums(token: string) {
 
   useEffect(() => {
     const controller = new AbortController()
-    void listAlbums(token, controller.signal).then((albums) => {
-      if (!controller.signal.aborted) setResult(albums)
-    }).catch(() => {
-      if (!controller.signal.aborted) setResult('error')
-    })
+    void listAlbums(token, controller.signal)
+      .then((albums) => {
+        if (!controller.signal.aborted) setResult(albums)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult('error')
+      })
     return () => controller.abort()
   }, [token, attempt])
 
@@ -46,7 +48,7 @@ export function useAlbums(token: string) {
     return mutate(async (signal) => {
       const album = await createAlbum(token, title, signal)
       if (!signal.aborted) {
-        setResult((current) => Array.isArray(current) ? [...current, album] : current)
+        setResult((current) => (Array.isArray(current) ? [...current, album] : current))
         setName('')
       }
     }, 'Не удалось создать альбом.')
@@ -55,22 +57,39 @@ export function useAlbums(token: string) {
   function rename(albumId: string, title: string) {
     return mutate(async (signal) => {
       const album = await updateAlbum(token, albumId, { name: title }, signal)
-      if (!signal.aborted) setResult((current) => Array.isArray(current)
-        ? current.map((item) => item.id === albumId ? { ...item, name: album.name } : item)
-        : current)
+      if (!signal.aborted)
+        setResult((current) =>
+          Array.isArray(current)
+            ? current.map((item) => (item.id === albumId ? { ...item, name: album.name } : item))
+            : current,
+        )
     }, 'Не удалось переименовать альбом.')
   }
 
   function remove(albumId: string) {
     return mutate(async (signal) => {
       await deleteAlbum(token, albumId, signal)
-      if (!signal.aborted) setResult((current) => Array.isArray(current)
-        ? current.filter((item) => item.id !== albumId)
-        : current)
+      if (!signal.aborted)
+        setResult((current) =>
+          Array.isArray(current) ? current.filter((item) => item.id !== albumId) : current,
+        )
     }, 'Не удалось удалить альбом.')
   }
 
-  return { result, name, setName, saving, add, rename, remove, refresh: () => setAttempt((value) => value + 1), retry: () => { setResult(null); setAttempt(attempt + 1) } }
+  return {
+    result,
+    name,
+    setName,
+    saving,
+    add,
+    rename,
+    remove,
+    refresh: () => setAttempt((value) => value + 1),
+    retry: () => {
+      setResult(null)
+      setAttempt(attempt + 1)
+    },
+  }
 }
 
 export function useAlbumPosts(token: string, albumId: string) {
@@ -84,7 +103,7 @@ export function useAlbumPosts(token: string, albumId: string) {
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   })
-  const page = query.isError && !query.isFetching ? 'error' as const : query.data ?? null
+  const page = query.isError && !query.isFetching ? ('error' as const) : (query.data ?? null)
 
   function goTo(next: number | null) {
     if (typeof next !== 'number' || next === offset) return false

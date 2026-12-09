@@ -26,10 +26,21 @@
   color: #bfb6c8;
 }
 
-.bottom-nav-button:not(.button-gradient) { border: 0; background: transparent; }
-.bottom-nav-button[aria-current='page'] { color: var(--ink); }
-.bottom-nav .button-gradient { color: var(--ink); border-width: 2px; --outline-size: 2px; }
+.bottom-nav-button:not(.button-gradient) {
+  border: 0;
+  background: transparent;
+}
+.bottom-nav-button[aria-current='page'] {
+  color: var(--ink);
+}
+.bottom-nav .button-gradient {
+  color: var(--ink);
+  border-width: 2px;
+  --outline-size: 2px;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .bottom-nav .bottom-nav-button:active { transform: scale(0.94); }
+  .bottom-nav .bottom-nav-button:active {
+    transform: scale(0.94);
+  }
 }

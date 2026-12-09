@@ -1,9 +1,28 @@
-.account-security-panel { display: grid; gap: 12px; margin-top: 24px; }
-.account-security-panel :is(h2, p) { margin: 0; }
-.account-security-panel h2 { font-size: 1.15rem; }
-.account-security-panel p { color: #bfb6c8; }
-.account-security-form { display: grid; gap: 12px; }
-.account-security-sessions { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.account-security-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+.account-security-panel :is(h2, p) {
+  margin: 0;
+}
+.account-security-panel h2 {
+  font-size: 1.15rem;
+}
+.account-security-panel p {
+  color: #bfb6c8;
+}
+.account-security-form {
+  display: grid;
+  gap: 12px;
+}
+.account-security-sessions {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
 .account-security-sessions li {
   display: grid;
   gap: 4px;
@@ -12,5 +31,10 @@
   border-radius: 16px;
   background: #232032;
 }
-.account-security-sessions span { color: #bfb6c8; font-size: 0.875rem; }
-.account-security-panel .account-security-notice[data-error='true'] { color: #ffd1d6; }
+.account-security-sessions span {
+  color: #bfb6c8;
+  font-size: 0.875rem;
+}
+.account-security-panel .account-security-notice[data-error='true'] {
+  color: #ffd1d6;
+}

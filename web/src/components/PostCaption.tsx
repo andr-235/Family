@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Button } from '../../components/Button'
+import { Button } from './Button'
 import './PostCaption.css'
 
 const maxPreviewLength = 180
@@ -20,10 +20,17 @@ export function PostCaption({ text }: { text: string }) {
 
   return (
     <>
-      <p className="feed-caption" id={id}>{expanded || preview === null ? text : `${preview}…`}</p>
+      <p className="feed-caption" id={id}>
+        {expanded || preview === null ? text : `${preview}…`}
+      </p>
       {preview !== null && (
-        <Button variant="plain" className="post-caption-toggle" aria-expanded={expanded} aria-controls={id}
-          onClick={() => setExpanded(!expanded)}>
+        <Button
+          variant="plain"
+          className="post-caption-toggle"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => setExpanded(!expanded)}
+        >
           {expanded ? 'Свернуть подпись' : 'Читать дальше'}
         </Button>
       )}

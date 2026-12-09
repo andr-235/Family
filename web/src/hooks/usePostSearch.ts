@@ -21,16 +21,19 @@ export function usePostSearch(token: string, accountId: string) {
   const results = useInfiniteQuery({
     queryKey: ['search-posts', accountId, submitted],
     initialPageParam: null as number | null,
-    queryFn: ({ pageParam, signal }) => searchPosts(token, submitted ?? emptyFilters, pageParam, signal),
+    queryFn: ({ pageParam, signal }) =>
+      searchPosts(token, submitted ?? emptyFilters, pageParam, signal),
     getNextPageParam: (last) => last.next_offset,
     enabled: submitted !== null,
     retry: false,
     gcTime: 0,
     networkMode: 'always',
   })
-  const items = [...new Map(
-    results.data?.pages.flatMap((page) => page.items.map((item) => [item.id, item] as const)),
-  ).values()].filter((item) => !unavailable.includes(item.id))
+  const items = [
+    ...new Map(
+      results.data?.pages.flatMap((page) => page.items.map((item) => [item.id, item] as const)),
+    ).values(),
+  ].filter((item) => !unavailable.includes(item.id))
   const error = results.isError && !results.isFetching
 
   function setFilter(key: keyof SearchFilters, value: string) {
@@ -54,11 +57,25 @@ export function usePostSearch(token: string, accountId: string) {
   }
 
   return {
-    form, message, submitted, openPostId, setOpenPostId, setFilter, submit, items, error,
-    albums: albums.data, albumsFailed: albums.isError, loading: results.isFetching,
-    hasResults: results.data !== undefined, hasMore: results.hasNextPage,
+    form,
+    message,
+    submitted,
+    openPostId,
+    setOpenPostId,
+    setFilter,
+    submit,
+    items,
+    error,
+    albums: albums.data,
+    albumsFailed: albums.isError,
+    loading: results.isFetching,
+    hasResults: results.data !== undefined,
+    hasMore: results.hasNextPage,
     markUnavailable: (id: string) => setUnavailable((previous) => [...previous, id]),
-    retry: () => void (results.isFetchNextPageError ? results.fetchNextPage({ cancelRefetch: false }) : results.refetch()),
+    retry: () =>
+      void (results.isFetchNextPageError
+        ? results.fetchNextPage({ cancelRefetch: false })
+        : results.refetch()),
     loadMore: () => void results.fetchNextPage({ cancelRefetch: false }),
   }
 }

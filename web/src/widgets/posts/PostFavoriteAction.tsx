@@ -14,7 +14,14 @@ type Props = {
   onSavedChange: (saved: boolean) => void
 }
 
-export function PostFavoriteAction({ token, postId, saved, disabled, compact, onSavedChange }: Props) {
+export function PostFavoriteAction({
+  token,
+  postId,
+  saved,
+  disabled,
+  compact,
+  onSavedChange,
+}: Props) {
   const [busy, setBusy] = useState(false)
   const pending = useRef<AbortController | null>(null)
   const label = saved ? 'Убрать из избранного' : 'В избранное'
@@ -41,9 +48,14 @@ export function PostFavoriteAction({ token, postId, saved, disabled, compact, on
   }
 
   return (
-    <Button variant="plain" className={compact ? 'favorite-action-compact' : undefined}
-      aria-label={compact ? label : undefined} title={compact ? label : undefined}
-      disabled={disabled || busy} onClick={() => void toggle()}>
+    <Button
+      variant="plain"
+      className={compact ? 'favorite-action-compact' : undefined}
+      aria-label={compact ? label : undefined}
+      title={compact ? label : undefined}
+      disabled={disabled || busy}
+      onClick={() => void toggle()}
+    >
       <Icon aria-hidden="true" size={compact ? 21 : 17} />
       {!compact && label}
     </Button>

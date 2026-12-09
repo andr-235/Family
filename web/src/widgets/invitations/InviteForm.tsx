@@ -1,8 +1,7 @@
 import type { FormEvent } from 'react'
 import { Button } from '../../components/Button'
-import { Input } from '../../components/Input'
-import { LoginHeader } from '../auth/LoginHeader'
-import { PasswordInput } from '../../components/PasswordInput'
+import { CredentialsFields } from '../../components/CredentialsFields'
+import { LoginHeader } from '../../components/LoginHeader'
 import { useAcceptInvitation } from '../../hooks/useInvitations'
 import '../auth/LoginForm.css'
 import './Invitations.css'
@@ -23,21 +22,26 @@ export function InviteForm({ token, onLogin, onAccepted }: Props) {
       <LoginHeader title="Приглашение" />
       {invalid ? (
         <div className="login-form invitation-form">
-          <p role="alert">{error || 'В ссылке нет приглашения. Открой исходную ссылку от владельца.'}</p>
+          <p role="alert">
+            {error || 'В ссылке нет приглашения. Открой исходную ссылку от владельца.'}
+          </p>
           <Button onClick={onLogin}>Вернуться ко входу</Button>
         </div>
       ) : (
         <form className="login-form invitation-form" onSubmit={submit} aria-busy={busy}>
           <p>Создай аккаунт, чтобы открыть семейную ленту.</p>
-          <Input label="Логин" id="invite-login" name="login" placeholder="Логин" autoComplete="username"
-            autoCapitalize="none" spellCheck={false} required readOnly={busy} />
-          <PasswordInput label="Пароль" id="invite-password" name="password" placeholder="Пароль"
-            autoComplete="new-password" required readOnly={busy} />
-          {error && <p className="invitation-error" role="alert">{error}</p>}
+          <CredentialsFields busy={busy} mode="invite" />
+          {error && (
+            <p className="invitation-error" role="alert">
+              {error}
+            </p>
+          )}
           <Button type="submit" className="button-outline-pulse" disabled={busy}>
             {busy ? 'Создаём аккаунт…' : 'Создать аккаунт'}
           </Button>
-          <Button variant="plain" className="invitation-back" onClick={onLogin} disabled={busy}>Вернуться ко входу</Button>
+          <Button variant="plain" className="invitation-back" onClick={onLogin} disabled={busy}>
+            Вернуться ко входу
+          </Button>
         </form>
       )}
     </main>

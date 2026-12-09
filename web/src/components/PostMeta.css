@@ -7,8 +7,6 @@
   font-size: 0.9rem;
 }
 
-
-
 .post-author {
   display: flex;
   align-items: center;
@@ -19,4 +17,9 @@
   font-weight: 650;
 }
 
-.post-meta time { flex: none; margin-inline-start: auto; color: #bfb6c8; font-size: 0.8125rem; }
+.post-meta time {
+  flex: none;
+  margin-inline-start: auto;
+  color: #bfb6c8;
+  font-size: 0.8125rem;
+}

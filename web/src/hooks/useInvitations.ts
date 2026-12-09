@@ -35,11 +35,13 @@ export function useIssueInvitation(token: string, onAlreadyJoined?: () => void) 
     } catch (reason) {
       if (controller.signal.aborted) return
       const status = reason instanceof HttpError ? reason.status : undefined
-      setError(status === 409
-        ? 'Второй участник уже присоединился.'
-        : status === 401 || status === 403
-          ? 'Приглашение может создать только вошедший владелец.'
-          : 'Не удалось создать приглашение. Попробуй ещё раз.')
+      setError(
+        status === 409
+          ? 'Второй участник уже присоединился.'
+          : status === 401 || status === 403
+            ? 'Приглашение может создать только вошедший владелец.'
+            : 'Не удалось создать приглашение. Попробуй ещё раз.',
+      )
       if (status === 409) onAlreadyJoined?.()
     } finally {
       request.current = null
@@ -94,7 +96,9 @@ export function useAcceptInvitation(token: string, onAccepted: () => void) {
       const status = reason instanceof HttpError ? reason.status : undefined
       if (status === 400) {
         setInvalid(true)
-        setError('Ссылка недействительна, уже использована или просрочена. Попроси владельца прислать новую.')
+        setError(
+          'Ссылка недействительна, уже использована или просрочена. Попроси владельца прислать новую.',
+        )
       } else if (status === 409) {
         setError('Логин или место участника уже заняты.')
       } else if (status === 422) {
