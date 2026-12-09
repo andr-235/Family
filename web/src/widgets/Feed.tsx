@@ -32,6 +32,7 @@ export function Feed({ token, account, onNewPost, onEdit }: Props) {
             actions={<PostActions busy={deletingId !== null || pinning} deleting={deletingId === post.id}
               pinned={post.pinned} onPin={() => void togglePin(post.id, post.pinned)}
               onAlbum={own ? () => setAlbumPostId(post.id) : undefined}
+              zip={post.photos.length ? { token, postId: post.id } : undefined}
               onEdit={own ? () => onEdit(post) : undefined}
               onDelete={own ? () => void remove(post.id) : undefined} />} />
         )

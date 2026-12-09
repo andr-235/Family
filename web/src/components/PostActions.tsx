@@ -1,5 +1,6 @@
-import { Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { Download, Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
+import { usePostZip } from '../hooks/usePostZip'
 import { Button } from './Button'
 import './PostActions.css'
 
@@ -9,11 +10,13 @@ type Props = {
   pinned: boolean
   onPin: () => void
   onAlbum?: () => void
+  zip?: { token: string; postId: string }
   onEdit?: () => void
   onDelete?: () => void
 }
 
-export function PostActions({ busy, deleting, pinned, onPin, onAlbum, onEdit, onDelete }: Props) {
+export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, onEdit, onDelete }: Props) {
+  const { download, downloading } = usePostZip()
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -63,6 +66,11 @@ export function PostActions({ busy, deleting, pinned, onPin, onAlbum, onEdit, on
           }}>
             <FolderOpen size={17} aria-hidden="true" /> В альбом…
           </Button>}
+          {zip && <Button variant="plain" disabled={busy} aria-disabled={downloading || undefined}
+            onClick={() => void download(zip.token, zip.postId)}>
+            <Download size={17} aria-hidden="true" />
+            {downloading ? 'Готовим ZIP…' : 'Скачать все фото (ZIP)'}
+          </Button>}
           {onEdit && <Button variant="plain" disabled={busy} onClick={onEdit}>
             <Pencil size={17} aria-hidden="true" /> Редактировать
           </Button>}
@@ -81,6 +89,7 @@ export function PostActions({ busy, deleting, pinned, onPin, onAlbum, onEdit, on
           <Button variant="plain" className="post-delete-confirm" onClick={() => void confirmDelete()}>Удалить запись</Button>
         </form>
       </dialog>
+      {downloading && <span className="sr-only" role="status">Готовим ZIP…</span>}
       {deleting && <span className="sr-only" role="status">Удаляем запись…</span>}
     </div>
   )

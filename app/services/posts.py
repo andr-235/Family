@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import DBAPIError
 
 from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
+from app.infrastructure.photo_zip import write_photo_zip
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
 from app.repositories.posts import PostsRepository
@@ -177,6 +178,24 @@ class PostsService:
                     await self.posts.remove(post)
                     deleted += 1
         return deleted
+
+    async def photo_zip(self, post_id: UUID, output: BinaryIO) -> int:
+        async with self.begin():
+            post = await self.get(post_id)
+            photos = [
+                (
+                    self.storage.path(photo.storage_key),
+                    photo.content_type,
+                    photo.size_bytes,
+                )
+                for photo in post.photos
+            ]
+        if not 1 <= len(photos) <= MAX_PHOTOS:
+            raise PostNotFoundError
+        try:
+            return await asyncio.to_thread(write_photo_zip, output, photos)
+        except FileNotFoundError:
+            raise PostNotFoundError from None
 
     async def photo(self, post_id: UUID, photo_id: UUID) -> tuple[Path, str]:
         photo = await self.posts.get_visible_photo(post_id, photo_id)

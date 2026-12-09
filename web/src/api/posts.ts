@@ -166,3 +166,14 @@ export async function getDeletedPosts(token: string, signal: AbortSignal) {
 export async function restorePost(token: string, postId: string, signal: AbortSignal) {
   await api.post(`${postPath(postId)}/restore`, undefined, { headers: bearerHeaders(token), signal })
 }
+
+export async function getPostPhotoZip(token: string, postId: string, signal: AbortSignal) {
+  const { data } = await api.get<Blob>(`${postPath(postId)}/photos.zip`, {
+    headers: bearerHeaders(token),
+    responseType: 'blob',
+    timeout: 120_000,
+    signal,
+  })
+  if (data.type !== 'application/zip') throw new Error('Не удалось получить ZIP')
+  return data
+}

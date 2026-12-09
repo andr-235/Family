@@ -1,9 +1,10 @@
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC
+from tempfile import TemporaryFile
 from typing import Annotated, BinaryIO
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -151,6 +152,43 @@ async def restore_post(
     unread = await service.unread_comments([post], account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post, unread.get(post.id))
+
+
+async def _open_photo_zip(
+    post_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> AsyncIterator[tuple[BinaryIO, int]]:
+    with TemporaryFile("w+b") as output:
+        size = await service.photo_zip(post_id, output)
+        yield output, size
+
+
+@router.get(
+    "/{post_id}/photos.zip",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            }
+        },
+        404: {"description": "Публикация или фото не найдены"},
+    },
+)
+async def get_photo_zip(
+    post_id: UUID,
+    archive: Annotated[tuple[BinaryIO, int], Depends(_open_photo_zip, scope="request")],
+) -> StreamingResponse:
+    file, size = archive
+    return StreamingResponse(
+        _chunks(file),
+        media_type="application/zip",
+        headers={
+            **PRIVATE_NO_STORE,
+            "Content-Disposition": f'attachment; filename="family-{post_id}.zip"',
+            "Content-Length": str(size),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get(
