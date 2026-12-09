@@ -25,7 +25,8 @@ export function PostPhoto({ token, postId, photoId, alt, state, onResult }: Prop
         ? (
           <>
             <img src={photo.url} alt={alt} />
-            {state === 'current' && <PhotoViewer src={photo.url} alt={alt} />}
+            {state === 'current' && <PhotoViewer src={photo.url} alt={alt}
+              filename={`family-${photoId}.${photo.extension}`} />}
           </>
         )
         : <span role="status">{photo ? 'Фото недоступно' : 'Загружаем фото…'}</span>}
