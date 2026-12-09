@@ -17,6 +17,13 @@
   color: var(--ink);
 }
 
+.post-comments-unread {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e8bbd4;
+}
+
 .post-comments-panel {
   margin: 0 4px;
   padding-top: 12px;
