@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getPosts } from '../api/posts'
 import type { Post } from '../api/posts'
 
-export function usePostPages(token: string) {
+export function usePostPages(token: string, { refreshOnReturn = false } = {}) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [posts, setPosts] = useState<Post[]>([])
@@ -11,6 +11,8 @@ export function usePostPages(token: string) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let loaded = false
+    let refresh: AbortController | undefined
 
     void getPosts(token, offset, controller.signal).then(({ items, limit, offset: pageOffset }) => {
       if (controller.signal.aborted) return
@@ -20,13 +22,46 @@ export function usePostPages(token: string) {
         return [...byId.values()]
       })
       setNextOffset(items.length === limit ? pageOffset + items.length : null)
+      loaded = true
       setStatus('ready')
     }).catch(() => {
       if (!controller.signal.aborted) setStatus('error')
     })
 
-    return () => controller.abort()
-  }, [token, offset, attempt])
+    async function refreshPages(signal: AbortSignal) {
+      const byId = new Map<string, Post>()
+      let next: number | null = 0
+      while (next !== null && next <= offset) {
+        const { items, limit, offset: pageOffset } = await getPosts(token, next, signal)
+        if (signal.aborted) return
+        for (const post of items) byId.set(post.id, post)
+        next = items.length === limit ? pageOffset + items.length : null
+      }
+      setPosts([...byId.values()])
+      setNextOffset(next)
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState !== 'visible') {
+        refresh?.abort()
+        refresh = undefined
+      } else if (loaded && !refresh) {
+        const current = new AbortController()
+        refresh = current
+        // Keep the current feed if refreshing fails.
+        void refreshPages(current.signal).catch(() => undefined).finally(() => {
+          if (refresh === current) refresh = undefined
+        })
+      }
+    }
+
+    if (refreshOnReturn) document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      controller.abort()
+      refresh?.abort()
+      if (refreshOnReturn) document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [token, offset, attempt, refreshOnReturn])
 
   function showMore() {
     if (status !== 'ready' || nextOffset === null) return

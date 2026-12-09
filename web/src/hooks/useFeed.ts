@@ -5,7 +5,7 @@ import { deletePost } from '../api/posts'
 import { usePostPages } from './usePostPages'
 
 export function useFeed(token: string) {
-  const { reload, ...pages } = usePostPages(token)
+  const { reload, ...pages } = usePostPages(token, { refreshOnReturn: true })
 
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const deletion = useRef<AbortController | null>(null)
