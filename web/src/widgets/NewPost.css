@@ -105,3 +105,21 @@
 .post-photo-order button:hover:not(:disabled) { background: #e6d9fc1e; color: var(--ink); }
 .post-photo-order button:focus-visible { outline: 2px solid #d5b8ef; outline-offset: -2px; }
 .post-photo-order button:disabled { color: #b2a1bf69; }
+
+.new-post-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.new-post-draft, .new-post-draft-status { color: #bfb6c8; font-size: 0.875rem; }
+.new-post-draft-status { margin: 0; }
+.new-post-discard {
+  min-height: 44px;
+  padding: 6px 0;
+  border: 0;
+  color: #dec7f3;
+  background: transparent;
+  cursor: pointer;
+}

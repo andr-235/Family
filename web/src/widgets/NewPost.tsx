@@ -8,17 +8,20 @@ import { StoredPhotoPreview } from '../components/StoredPhotoPreview'
 import { photoLimit, useNewPost } from '../hooks/useNewPost'
 import './NewPost.css'
 
-type Props = { token: string; onBack: () => void; onPublished: () => void; post?: Post }
+type Props = { token: string; accountId: string; onBack: () => void; onPublished: () => void; post?: Post }
 
-export function NewPost({ token, onBack, onPublished, post }: Props) {
+export function NewPost({ token, accountId, onBack, onPublished, post }: Props) {
   const reduceMotion = useReducedMotion()
-  const { photos, text, busy, canPublish, addPhotos, removePhoto, movePhoto, changeText, publish } =
-    useNewPost(token, onPublished, post)
+  const {
+    photos, text, busy, canPublish, draftStatus, loadingDraft, discardDraft,
+    addPhotos, removePhoto, movePhoto, changeText, publish,
+  } = useNewPost(token, accountId, onPublished, post)
+  const hasDraft = !post && (text.length > 0 || photos.length > 0)
 
   return (
     <main>
       <PageHeader title={post ? 'Редактировать запись' : 'Новая запись'} leading={
-        <Button variant="plain" aria-label="Назад в ленту" disabled={busy} onClick={onBack}>
+        <Button variant="plain" aria-label="Назад в ленту" disabled={busy && !loadingDraft} onClick={onBack}>
           <ChevronLeft aria-hidden="true" size={22} />
         </Button>
       } />
@@ -61,6 +64,21 @@ export function NewPost({ token, onBack, onPublished, post }: Props) {
           <textarea value={text} onChange={changeText} readOnly={busy} rows={4}
             placeholder="Подпись (необязательно)" />
         </label>
+        {!post && draftStatus === 'unavailable' && (
+          <p className="new-post-draft-status" role="status">
+            Не удалось обновить черновик в браузере. После перезагрузки изменения могут пропасть.
+          </p>
+        )}
+        {hasDraft && (
+          <div className="new-post-draft">
+            {draftStatus !== 'unavailable' && (
+              <span>{draftStatus === 'saving' ? 'Сохраняем черновик…' : 'Черновик сохранён в этом браузере'}</span>
+            )}
+            <Button className="new-post-discard" variant="plain" disabled={busy} onClick={discardDraft}>
+              Очистить черновик
+            </Button>
+          </div>
+        )}
         <Button type="submit" disabled={busy || !canPublish}>
           {post ? (busy ? 'Сохраняем…' : 'Сохранить') : (busy ? 'Публикуем…' : 'Опубликовать')}
         </Button>

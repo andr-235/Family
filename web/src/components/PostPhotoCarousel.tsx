@@ -5,10 +5,10 @@ import { usePhotoSwipe } from '../hooks/usePhotoSwipe'
 import { PostPhoto } from './PostPhoto'
 import './PostPhotoCarousel.css'
 
-type Props = { postId: string; photos: Photo[]; token: string }
+type Props = { postId: string; photos: Photo[]; token: string; initialPhotoId?: string }
 
-export function PostPhotoCarousel({ postId, photos, token }: Props) {
-  const { index, frames, pending, failed, move, settle } = usePhotoCarousel(photos)
+export function PostPhotoCarousel({ postId, photos, token, initialPhotoId }: Props) {
+  const { index, frames, pending, failed, move, settle } = usePhotoCarousel(photos, initialPhotoId)
   const count = photos.length
   const swipe = usePhotoSwipe(count > 1, move)
   const controls = [

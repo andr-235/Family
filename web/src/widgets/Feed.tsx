@@ -23,7 +23,7 @@ export function Feed({ token, account, onNewPost, onEdit }: Props) {
       {feed?.posts.map((post) => {
         const own = post.author_id === account.id
         return (
-          <PostCard key={post.id} post={post} token={token} author={own ? account.login : 'Участник семьи'}
+          <PostCard key={post.id} post={post} token={token} own={own} author={own ? account.login : 'Участник семьи'}
             actions={own && <PostActions busy={deletingId !== null} deleting={deletingId === post.id}
               onEdit={() => onEdit(post)} onDelete={() => void remove(post.id)} />} />
         )

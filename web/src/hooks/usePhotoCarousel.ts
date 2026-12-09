@@ -8,10 +8,13 @@ type Selection = {
   failed: boolean
 }
 
-export function usePhotoCarousel(photos: Photo[]) {
-  const [selection, setSelection] = useState<Selection>({
-    index: 0, requested: null, previous: null, failed: false,
-  })
+export function usePhotoCarousel(photos: Photo[], initialPhotoId?: string) {
+  const [selection, setSelection] = useState<Selection>(() => ({
+    index: Math.max(0, photos.findIndex((photo) => photo.id === initialPhotoId)),
+    requested: null,
+    previous: null,
+    failed: false,
+  }))
   const { index, requested, previous, failed } = selection
   const frames = [...new Set([previous, index, requested])].flatMap((position) => {
     if (position === null) return []
