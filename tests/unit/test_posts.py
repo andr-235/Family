@@ -259,7 +259,9 @@ class PostsApiTest(IsolatedAsyncioTestCase):
         video_key = uuid4()
         video_path = self.service.storage.path(video_key)
         video_path.write_bytes(b"video")
-        post = Post(id=uuid4(), photos=[PostPhoto(storage_key=key)], video_key=video_key)
+        post = Post(
+            id=uuid4(), photos=[PostPhoto(storage_key=key)], video_key=video_key
+        )
         repo = Mock(spec_set=PostsRepository)
         repo.lock_expired.return_value = [post]
         cleanup = PostsService(repo, self.service.storage, transaction)
