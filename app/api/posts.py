@@ -22,16 +22,19 @@ _upload_body_limit = MAX_PHOTOS * MAX_PHOTO_BYTES + 3 * 1024 * 1024
 
 @router.get("")
 async def list_posts(
-    _account: CurrentAccountDep,
+    account: CurrentAccountDep,
     service: PostsServiceDep,
     response: Response,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> FeedResponse:
     posts = await service.list(limit, offset)
+    unread = await service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
-        items=[_post_response(post) for post in posts], limit=limit, offset=offset
+        items=[_post_response(post, unread.get(post.id)) for post in posts],
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -56,13 +59,14 @@ async def publish_post(
 @router.get("/{post_id}")
 async def get_post(
     post_id: UUID,
-    _account: CurrentAccountDep,
+    account: CurrentAccountDep,
     service: PostsServiceDep,
     response: Response,
 ) -> PostResponse:
     post = await service.get(post_id)
+    unread = await service.unread_comments([post], account.id)
     response.headers.update(PRIVATE_NO_STORE)
-    return _post_response(post)
+    return _post_response(post, unread.get(post.id))
 
 
 @router.patch(
@@ -79,8 +83,9 @@ async def edit_post(
 ) -> PostResponse:
     async with post_form(request, editing=True) as (text, order, files):
         post = await service.edit(post_id, account.id, text, order, files)
+    unread = await service.unread_comments([post], account.id)
     response.headers.update(PRIVATE_NO_STORE)
-    return _post_response(post)
+    return _post_response(post, unread.get(post.id))
 
 
 @router.put("/{post_id}/heart", status_code=204)
@@ -122,8 +127,9 @@ async def restore_post(
     response: Response,
 ) -> PostResponse:
     post = await service.restore(post_id, account.id)
+    unread = await service.unread_comments([post], account.id)
     response.headers.update(PRIVATE_NO_STORE)
-    return _post_response(post)
+    return _post_response(post, unread.get(post.id))
 
 
 @router.get(
@@ -160,7 +166,7 @@ def _chunks(file: BinaryIO) -> Iterator[bytes]:
             yield chunk
 
 
-def _post_response(post: Post) -> PostResponse:
+def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostResponse:
     return PostResponse(
         id=post.id,
         author_id=post.author_id,
@@ -170,6 +176,7 @@ def _post_response(post: Post) -> PostResponse:
         if post.updated_at is not None
         else None,
         hearted=post.hearted_by is not None,
+        unread_comment_id=unread_comment_id,
         photos=[
             PhotoResponse(
                 id=photo.id,

@@ -8,6 +8,7 @@ export type Post = {
   created_at: string
   photos: Photo[]
   hearted: boolean
+  unread_comment_id: string | null
 }
 
 export type PostComment = { id: string; author_id: string; text: string; created_at: string }
@@ -67,6 +68,13 @@ export async function createComment(token: string, postId: string, text: string,
     headers: bearerHeaders(token), signal,
   })
   return data
+}
+
+export async function markCommentsRead(token: string, postId: string, throughId: string, signal: AbortSignal) {
+  if (!uuid.test(throughId)) throw new Error('Некорректный адрес комментария')
+  await api.put(`${postPath(postId)}/comments/${throughId}/read`, undefined, {
+    headers: bearerHeaders(token), signal,
+  })
 }
 
 export async function deleteComment(token: string, postId: string, commentId: string, signal: AbortSignal) {

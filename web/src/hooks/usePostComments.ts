@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { HttpError } from '../api/client'
-import { createComment, deleteComment, getPostComments } from '../api/posts'
+import { createComment, deleteComment, getPostComments, markCommentsRead } from '../api/posts'
 import type { PostComment } from '../api/posts'
 
-export function usePostComments(token: string, postId: string) {
+export function usePostComments(token: string, postId: string, unreadId: string | null) {
   const [open, setOpen] = useState(false)
+  const [seenId, setSeenId] = useState<string | null>(null)
+  const unread = Boolean(unreadId && seenId !== unreadId)
   const [items, setItems] = useState<PostComment[] | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -19,8 +21,18 @@ export function usePostComments(token: string, postId: string) {
     const controller = new AbortController()
     request.current = controller
     const { signal } = controller
-    void getPostComments(token, postId, signal).then((next) => {
-      if (!signal.aborted) setItems(next)
+    void getPostComments(token, postId, signal).then(async (next) => {
+      if (signal.aborted) return
+      setItems(next)
+      const last = next.at(-1)
+      if (last) {
+        try {
+          await markCommentsRead(token, postId, last.id, signal)
+        } catch {
+          return // Keep the dot if saving the read state failed.
+        }
+      }
+      if (!signal.aborted) setSeenId(unreadId)
     }).catch(() => {
       if (!signal.aborted) setError('Не удалось загрузить комментарии.')
     })
@@ -28,7 +40,7 @@ export function usePostComments(token: string, postId: string) {
       request.current = null
       controller.abort()
     }
-  }, [open, token, postId, attempt])
+  }, [open, token, postId, attempt, unreadId])
 
   function retry() {
     setItems(null)
@@ -79,5 +91,5 @@ export function usePostComments(token: string, postId: string) {
     }, 'Не удалось удалить комментарий.')
   }
 
-  return { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove }
+  return { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove, unread }
 }

@@ -4,12 +4,12 @@ import { Button } from '../components/Button'
 import { usePostComments } from '../hooks/usePostComments'
 import './PostComments.css'
 
-type Props = { postId: string; token: string; accountId: string }
+type Props = { postId: string; token: string; accountId: string; unreadId: string | null }
 
-export function PostComments({ postId, token, accountId }: Props) {
+export function PostComments({ postId, token, accountId, unreadId }: Props) {
   const panelId = useId()
-  const { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove } =
-    usePostComments(token, postId)
+  const { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove, unread } =
+    usePostComments(token, postId, unreadId)
 
   return (
     <div className="post-comments">
@@ -17,6 +17,7 @@ export function PostComments({ postId, token, accountId }: Props) {
         aria-expanded={open} onClick={toggle} disabled={busy}>
         <MessageCircle size={18} aria-hidden="true" />
         Комментарии
+        {unread && <span className="post-comments-unread" role="img" aria-label="Есть новые комментарии" />}
       </Button>
       <section id={panelId} hidden={!open} className="post-comments-panel" aria-label="Комментарии к записи">
         {open && error && (

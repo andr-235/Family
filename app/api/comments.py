@@ -37,6 +37,17 @@ async def create_comment(
     return CommentResponse.model_validate(comment, from_attributes=True)
 
 
+@router.put("/{comment_id}/read", status_code=204)
+async def mark_comments_read(
+    post_id: UUID,
+    comment_id: UUID,
+    account: CurrentAccountDep,
+    service: CommentsServiceDep,
+) -> Response:
+    await service.mark_read(post_id, comment_id, account.id)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)
+
+
 @router.delete("/{comment_id}", status_code=204)
 async def delete_comment(
     post_id: UUID,

@@ -190,6 +190,13 @@ class ApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(status, 201)
         service.create.assert_awaited_once_with(post_id, self.account.id, "Hello")
 
+        read_path = f"{path}/{comment_id}/read"
+        self.assertEqual((await request(app, "PUT", read_path))[0], 401)
+        service.mark_read.assert_not_awaited()
+        status, _, body = await request(app, "PUT", read_path, bearer="session")
+        self.assertEqual((status, body), (204, None))
+        service.mark_read.assert_awaited_once_with(post_id, comment_id, self.account.id)
+
         for error, expected in (
             (CommentForbiddenError, 403),
             (CommentNotFoundError, 404),

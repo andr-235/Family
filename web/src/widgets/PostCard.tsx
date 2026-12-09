@@ -22,7 +22,7 @@ export function PostCard({ post, token, author, accountId, actions, initialPhoto
       <PostPhotoCarousel postId={post.id} photos={post.photos} token={token} initialPhotoId={initialPhotoId} />
       {post.text && <p className="feed-caption">{post.text}</p>}
       <PostHeart key={post.id} postId={post.id} token={token} hearted={post.hearted} own={own} />
-      <PostComments postId={post.id} token={token} accountId={accountId} />
+      <PostComments postId={post.id} token={token} accountId={accountId} unreadId={post.unread_comment_id} />
     </article>
   )
 }
