@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { getPostPhoto } from '../api/posts'
 
-export function usePostPhoto(token: string, postId: string, photoId: string) {
-  const frame = useRef<HTMLDivElement>(null)
+export function usePostPhoto<T extends HTMLElement = HTMLDivElement>(token: string, postId: string, photoId: string) {
+  const frame = useRef<T>(null)
   const [photo, setPhoto] = useState<{ url: string; extension: string } | { failed: true } | null>(null)
 
   useEffect(() => {

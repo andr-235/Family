@@ -27,8 +27,25 @@ class AlbumsService:
             self.albums.add(album)
         return album
 
-    async def list(self) -> list[Album]:
+    async def list(self) -> list[tuple[Album, UUID | None, UUID | None]]:
         return await self.albums.list()
+
+    async def rename(self, album_id: UUID, name: str) -> Album:
+        async with self.begin():
+            album = await self._lock_album(album_id)
+            album.name = name
+        return album
+
+    async def delete(self, album_id: UUID) -> None:
+        async with self.begin():
+            album = await self._lock_album(album_id)
+            await self.albums.remove(album)
+
+    async def _lock_album(self, album_id: UUID) -> Album:
+        album = await self.albums.lock(album_id)
+        if album is None:
+            raise AlbumNotFoundError
+        return album
 
     async def posts(self, album_id: UUID, limit: int, offset: int) -> list[Post]:
         await self._require_album(album_id)
@@ -45,7 +62,7 @@ class AlbumsService:
         async with self.begin():
             await self._require_author(post_id, author_id, lock=True)
             if album_id is not None:
-                await self._require_album(album_id)
+                await self._lock_album(album_id)
             await self.albums.assign(post_id, album_id)
 
     async def _require_album(self, album_id: UUID) -> None:

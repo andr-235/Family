@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { createAlbum, getAlbumPosts, listAlbums } from '../api/albums'
+import { createAlbum, deleteAlbum, getAlbumPosts, listAlbums, renameAlbum } from '../api/albums'
 import type { Album } from '../api/albums'
 
 export function useAlbums(token: string) {
@@ -22,25 +22,54 @@ export function useAlbums(token: string) {
 
   useEffect(() => () => pending.current?.abort(), [])
 
-  async function add() {
-    if (!Array.isArray(result) || !name.trim() || pending.current) return
+  async function mutate(action: (signal: AbortSignal) => Promise<void>, message: string) {
+    if (pending.current) return false
     const controller = new AbortController()
     pending.current = controller
     setSaving(true)
     try {
-      const album = await createAlbum(token, name.trim(), controller.signal)
-      if (controller.signal.aborted) return
-      setResult([...result, album])
-      setName('')
+      await action(controller.signal)
+      return !controller.signal.aborted
     } catch {
-      if (!controller.signal.aborted) toast.error('Не удалось создать альбом.')
+      if (!controller.signal.aborted) toast.error(message)
+      return false
     } finally {
       pending.current = null
       if (!controller.signal.aborted) setSaving(false)
     }
   }
 
-  return { result, name, setName, saving, add, retry: () => { setResult(null); setAttempt(attempt + 1) } }
+  function add() {
+    const title = name.trim()
+    if (!Array.isArray(result) || !title) return
+    return mutate(async (signal) => {
+      const album = await createAlbum(token, title, signal)
+      if (!signal.aborted) {
+        setResult((current) => Array.isArray(current) ? [...current, album] : current)
+        setName('')
+      }
+    }, 'Не удалось создать альбом.')
+  }
+
+  function rename(albumId: string, title: string) {
+    return mutate(async (signal) => {
+      const album = await renameAlbum(token, albumId, title, signal)
+      if (!signal.aborted) setResult((current) => Array.isArray(current)
+        ? current.map((item) => item.id === albumId ? { ...item, name: album.name } : item)
+        : current)
+    }, 'Не удалось переименовать альбом.')
+  }
+
+  function remove(albumId: string) {
+    return mutate(async (signal) => {
+      await deleteAlbum(token, albumId, signal)
+      if (!signal.aborted) setResult((current) => Array.isArray(current)
+        ? current.filter((item) => item.id !== albumId)
+        : current)
+    }, 'Не удалось удалить альбом.')
+  }
+
+  return { result, name, setName, saving, add, rename, remove, retry: () => { setResult(null); setAttempt(attempt + 1) } }
 }
 
 export function useAlbumPosts(token: string, albumId: string) {

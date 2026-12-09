@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, StringConstraints
 
 
-class AlbumCreate(BaseModel):
+class AlbumName(BaseModel):
     name: Annotated[
         str,
         StringConstraints(
@@ -16,6 +16,15 @@ class AlbumCreate(BaseModel):
 class AlbumResponse(BaseModel):
     id: UUID
     name: str
+
+
+class AlbumCover(BaseModel):
+    post_id: UUID
+    photo_id: UUID
+
+
+class AlbumListItem(AlbumResponse):
+    cover: AlbumCover | None
 
 
 class AlbumAssignment(BaseModel):

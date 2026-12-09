@@ -493,7 +493,10 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         assert isinstance(second, dict)
         for token in (owner, member):
             status, _, items = await request(app, "GET", albums, bearer=token)
-            self.assertEqual((status, items), (200, [first, second]))
+            self.assertEqual(
+                (status, items),
+                (200, [{**first, "cover": None}, {**second, "cover": None}]),
+            )
 
         status, _, post = await request(
             app, "POST", POSTS, bearer=owner, form=[("text", "Album entry")]
@@ -536,6 +539,75 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             204, "PUT", assignment, bearer=owner, payload={"album_id": None}
         )
         self.assertEqual(await album_ids(second_posts, member), [])
+        await self._check_album_management(owner, member, second["id"])
+
+    async def _check_album_management(
+        self, owner: str, member: str, album_id: str
+    ) -> None:
+        albums = f"{PREFIX}/albums"
+        album_url = f"{albums}/{album_id}"
+        posts = []
+        for color in ("red", "blue"):
+            status, _, post = await request(
+                app,
+                "POST",
+                POSTS,
+                bearer=owner,
+                form=[("photos", png(color)), ("photos", png("green"))],
+            )
+            self.assertEqual(status, 201)
+            assert isinstance(post, dict)
+            posts.append(post)
+            await self._status(
+                204,
+                "PUT",
+                f"{POSTS}/{post['id']}/album",
+                bearer=owner,
+                payload={"album_id": album_id},
+            )
+
+        async def album_for(token: str) -> dict:
+            status, _, data = await request(app, "GET", albums, bearer=token)
+            self.assertEqual(status, 200)
+            assert isinstance(data, list)
+            return next(album for album in data if album["id"] == album_id)
+
+        older, newer = posts
+        first_photo = newer["photos"][0]
+        self.assertEqual(
+            (await album_for(member))["cover"],
+            {
+                "post_id": newer["id"],
+                "photo_id": first_photo["id"],
+            },
+        )
+        await self._status(204, "DELETE", f"{POSTS}/{newer['id']}", bearer=owner)
+        self.assertEqual(
+            (await album_for(owner))["cover"],
+            {
+                "post_id": older["id"],
+                "photo_id": older["photos"][0]["id"],
+            },
+        )
+        status, _, renamed = await request(
+            app, "PATCH", album_url, bearer=member, payload={"name": " Новый альбом "}
+        )
+        self.assertEqual(
+            (status, renamed), (200, {"id": album_id, "name": "Новый альбом"})
+        )
+        self.assertEqual((await album_for(owner))["name"], "Новый альбом")
+
+        await self._status(401, "DELETE", album_url)
+        await self._status(204, "DELETE", album_url, bearer=member)
+        await self._status(404, "GET", f"{album_url}/posts", bearer=owner)
+        await self._status(200, "GET", f"{POSTS}/{older['id']}", bearer=member)
+        await self._status(200, "GET", older["photos"][0]["url"], bearer=member)
+        await self._status(200, "POST", f"{POSTS}/{newer['id']}/restore", bearer=owner)
+        await self._status(200, "GET", first_photo["url"], bearer=member)
+        status, _, assignment = await request(
+            app, "GET", f"{POSTS}/{older['id']}/album", bearer=owner
+        )
+        self.assertEqual((status, assignment), (200, {"album_id": None}))
 
     async def _check_archive(self, owner: str, member: str) -> None:
         contents = png("purple")
