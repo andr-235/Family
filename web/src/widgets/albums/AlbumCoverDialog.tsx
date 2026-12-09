@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Button } from '../../components/Button'
 import { useAlbumCover } from '../../hooks/useAlbumCover'
 import { AlbumCover } from './AlbumCover'
+import { OffsetPagination } from '../../components/OffsetPagination'
 
 type Props = {
   albumId: string
@@ -71,18 +72,11 @@ export function AlbumCoverDialog({ albumId, token, onClose, onSaved }: Props) {
                 <span>{label}</span>
               </label>
             ))}
-            <div className="albums-pages">
-              {typeof page.previous_offset === 'number' && (
-                <Button variant="plain" onClick={() => goTo(page.previous_offset)}>
-                  Назад
-                </Button>
-              )}
-              {typeof page.next_offset === 'number' && (
-                <Button variant="plain" onClick={() => goTo(page.next_offset)}>
-                  Дальше
-                </Button>
-              )}
-            </div>
+            <OffsetPagination
+              previous={page.previous_offset}
+              next={page.next_offset}
+              onPage={goTo}
+            />
           </>
         )}
       </fieldset>

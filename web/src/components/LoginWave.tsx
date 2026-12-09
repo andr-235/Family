@@ -1,4 +1,4 @@
-import { useLoginWave } from '../../hooks/useLoginWave'
+import { useLoginWave } from '../hooks/useLoginWave'
 import './LoginWave.css'
 
 export function LoginWave() {

@@ -5,6 +5,21 @@ import { useAccountSecurity } from '../../hooks/useAccountSecurity'
 import './AccountSecurity.css'
 
 const time = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' })
+const passwordFields = [
+  {
+    id: 'current',
+    name: 'current_password',
+    label: 'Текущий пароль',
+    autoComplete: 'current-password',
+  },
+  { id: 'new', name: 'new_password', label: 'Новый пароль', autoComplete: 'new-password' },
+  {
+    id: 'confirm',
+    name: 'confirm_password',
+    label: 'Повтори новый пароль',
+    autoComplete: 'new-password',
+  },
+]
 
 export function AccountSecurity({ token, onBack }: { token: string; onBack: () => void }) {
   const { sessions, load, busy, notice, retry, submitPassword, leaveOtherSessions } =
@@ -20,33 +35,18 @@ export function AccountSecurity({ token, onBack }: { token: string; onBack: () =
         <h2 id="security-password-heading">Смена пароля</h2>
         <p>Смена пароля завершит все другие сеансы этого аккаунта.</p>
         <form className="account-security-form" onSubmit={(event) => void submitPassword(event)}>
-          <PasswordInput
-            id="security-current-password"
-            name="current_password"
-            label="Текущий пароль"
-            placeholder="Текущий пароль"
-            autoComplete="current-password"
-            required
-            readOnly={busy !== null}
-          />
-          <PasswordInput
-            id="security-new-password"
-            name="new_password"
-            label="Новый пароль"
-            placeholder="Новый пароль"
-            autoComplete="new-password"
-            required
-            readOnly={busy !== null}
-          />
-          <PasswordInput
-            id="security-confirm-password"
-            name="confirm_password"
-            label="Повтори новый пароль"
-            placeholder="Повтори новый пароль"
-            autoComplete="new-password"
-            required
-            readOnly={busy !== null}
-          />
+          {passwordFields.map(({ id, name, label, autoComplete }) => (
+            <PasswordInput
+              key={id}
+              id={`security-${id}-password`}
+              name={name}
+              label={label}
+              placeholder={label}
+              autoComplete={autoComplete}
+              required
+              readOnly={busy !== null}
+            />
+          ))}
           {notice?.action === 'password' && (
             <p
               className="account-security-notice"

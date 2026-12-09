@@ -75,14 +75,6 @@
 .album-action label {
   margin: 12px 0;
 }
-.albums-pages {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-}
-.albums-pages:not(:empty) {
-  margin-top: 20px;
-}
 .albums-state {
   color: #bfb6c8;
   margin: 22px 0;

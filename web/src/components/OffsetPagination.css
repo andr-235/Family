@@ -1,0 +1,8 @@
+.offset-pagination {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.offset-pagination:not(:empty) {
+  margin-top: 20px;
+}

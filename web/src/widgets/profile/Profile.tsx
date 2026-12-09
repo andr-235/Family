@@ -56,6 +56,16 @@ export function Profile({
   const { downloadFamily, downloading } = useZipDownload()
   const storageHint = result?.usage ? formatBytes(result.usage.total_bytes) : undefined
   const [editing, setEditing] = useState(false)
+  const memories = [
+    { icon: Images, label: 'Фотоархив', onClick: onArchive },
+    { icon: FolderOpen, label: 'Альбомы', onClick: onAlbums },
+    { icon: Bookmark, label: 'Избранное', onClick: onFavorites },
+    { icon: CalendarDays, label: 'В этот день', onClick: onMemories },
+  ]
+  const accountRows = [
+    { icon: ShieldCheck, label: 'Безопасность', onClick: onSecurity },
+    { icon: HardDrive, label: 'Место в хранилище', hint: storageHint, onClick: onStorage },
+  ]
 
   return (
     <main className="profile-page">
@@ -96,24 +106,18 @@ export function Profile({
       <section className="profile-group" aria-labelledby="profile-memories">
         <h2 id="profile-memories">Воспоминания</h2>
         <div className="profile-group-rows">
-          <ProfileRow icon={Images} label="Фотоархив" busy={busy} onClick={onArchive} />
-          <ProfileRow icon={FolderOpen} label="Альбомы" busy={busy} onClick={onAlbums} />
-          <ProfileRow icon={Bookmark} label="Избранное" busy={busy} onClick={onFavorites} />
-          <ProfileRow icon={CalendarDays} label="В этот день" busy={busy} onClick={onMemories} />
+          {memories.map((row) => (
+            <ProfileRow key={row.label} {...row} busy={busy} />
+          ))}
         </div>
       </section>
 
       <section className="profile-group" aria-labelledby="profile-data">
         <h2 id="profile-data">Аккаунт и данные</h2>
         <div className="profile-group-rows">
-          <ProfileRow icon={ShieldCheck} label="Безопасность" busy={busy} onClick={onSecurity} />
-          <ProfileRow
-            icon={HardDrive}
-            label="Место в хранилище"
-            hint={storageHint}
-            busy={busy}
-            onClick={onStorage}
-          />
+          {accountRows.map((row) => (
+            <ProfileRow key={row.label} {...row} busy={busy} />
+          ))}
           {account.role === 'owner' && (
             <Button
               variant="plain"
