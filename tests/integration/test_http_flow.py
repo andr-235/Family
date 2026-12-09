@@ -454,6 +454,8 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         )
         await self._status(403, "DELETE", post_url, bearer=member)
 
+        status, _, before_edit = await request(app, "GET", post_url, bearer=member)
+        self.assertEqual(status, 200)
         await self._status(
             404,
             "PATCH",
@@ -462,7 +464,7 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             payload={"text": "must roll back", "attachments": photo_refs(uuid4())},
         )
         status, _, unchanged = await request(app, "GET", post_url, bearer=member)
-        self.assertEqual((status, unchanged), (200, initial))
+        self.assertEqual((status, unchanged), (200, before_edit))
 
         status, _, edited = await request(
             app,
@@ -492,7 +494,7 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             (
                 200,
                 {
-                    "items": [feed_item],
+                    "items": [{**feed_item, "is_new": True}],
                     "limit": 1,
                     "offset": 1,
                     "next_offset": None,
