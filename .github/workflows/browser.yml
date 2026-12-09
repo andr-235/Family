@@ -1,0 +1,85 @@
+name: Browser E2E
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Browser E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: family-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: compose.yaml:compose.private.yaml
+      FAMILY_E2E_ORIGIN: http://127.0.0.1:8087
+      FAMILY_E2E_PASSWORD: family-browser-ci-test-password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: "12.21.0"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install locked Playwright dependencies
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Create a disposable Family configuration
+        id: prepare
+        run: |
+          test ! -e .env
+          cat > .env <<EOF
+          POSTGRES_DB=family_e2e
+          POSTGRES_USER=family_e2e
+          POSTGRES_PASSWORD=disposable-ci-database
+          AUTH_SESSION_TTL_HOURS=1
+          INVITATION_PUBLIC_ORIGIN=$FAMILY_E2E_ORIGIN
+          LOG_LEVEL=WARNING
+          EOF
+
+      - name: Build Family, migrate database, and create its test owner
+        run: |
+          docker compose build api web
+          docker compose up -d --wait db redis
+          docker compose run --rm --no-deps -T api alembic upgrade head
+          docker compose run --rm --no-deps -T -e FAMILY_E2E_PASSWORD api python -c '
+          import asyncio
+          import os
+          from app.cli import create_owner
+          assert asyncio.run(create_owner("e2e-owner", os.environ["FAMILY_E2E_PASSWORD"])) is not None
+          '
+          docker compose up -d --wait
+          curl --retry 10 --retry-connrefused --retry-delay 1 --fail --silent --show-error "$FAMILY_E2E_ORIGIN/health"
+
+      - name: Test two accounts in mobile Chromium
+        working-directory: web
+        run: pnpm exec playwright test
+
+      - name: Inspect failed disposable stack
+        if: failure() && steps.prepare.outcome == 'success'
+        run: docker compose ps
+
+      - name: Remove disposable test containers and volumes
+        if: always() && steps.prepare.outcome == 'success'
+        run: docker compose down --volumes --remove-orphans
