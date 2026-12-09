@@ -11,3 +11,14 @@ export async function getArchiveZip(token: string, albumId: string | undefined, 
   if (data.type !== 'application/zip') throw new Error('Не удалось получить ZIP')
   return data
 }
+
+export async function getSelectedPhotosZip(token: string, photoIds: string[], signal: AbortSignal) {
+  const { data } = await api.post<Blob>('/photo-archive/selection.zip', { photo_ids: photoIds }, {
+    headers: bearerHeaders(token),
+    responseType: 'blob',
+    timeout: 300_000,
+    signal,
+  })
+  if (data.type !== 'application/zip') throw new Error('Не удалось получить ZIP')
+  return data
+}

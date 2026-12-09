@@ -1,17 +1,20 @@
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, Download } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Account } from '../api/auth'
+import { getSelectedPhotosZip } from '../api/downloads'
 import type { Photo, Post } from '../api/posts'
 import { ArchivePhoto } from '../components/ArchivePhoto'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { usePostPages } from '../hooks/usePostPages'
+import { useZipDownload } from '../hooks/useZipDownload'
 import { ArchivedPost } from './ArchivedPost'
 import './PhotoArchive.css'
 
 type Props = { token: string; account: Account; onBack: () => void }
 type Selection = { postId: string; photoId: string }
 type Entry = { post: Post; photo: Photo; position: number }
+const maxSelected = 20
 const monthLabel = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' })
 const photoDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' })
 const eventDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium' })
@@ -38,15 +41,10 @@ function groupPhotos(posts: Post[]) {
   return months
 }
 
-export function PhotoArchive(props: Props) {
-  const [month, setMonth] = useState('')
-  return <ArchiveMonth key={month} {...props} month={month} onMonth={setMonth} />
-}
-
-function ArchiveMonth({ token, account, onBack, month, onMonth }: Props & {
-  month: string
-  onMonth: (month: string) => void
-}) {
+export function PhotoArchive({ token, account, onBack }: Props) {
+  const [month, onMonth] = useState('')
+  const [selectedPhotos, setSelectedPhotos] = useState<Map<string, string> | null>(null)
+  const { download, downloading } = useZipDownload()
   const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token, { archive: true, archiveMonth: month })
   const [selection, setSelection] = useState<Selection | null>(null)
   const returnTo = useRef<{ top: number; button: HTMLButtonElement } | null>(null)
@@ -68,6 +66,23 @@ function ArchiveMonth({ token, account, onBack, month, onMonth }: Props & {
     window.scrollTo(0, 0)
   }
 
+  function togglePhoto(key: string, id: string) {
+    setSelectedPhotos((current) => {
+      if (!current) return current
+      const next = new Map(current)
+      if (next.has(key)) next.delete(key)
+      else if (next.size < maxSelected) next.set(key, id)
+      return next
+    })
+  }
+
+  function downloadPhotos() {
+    if (!selectedPhotos?.size) return
+    const photoIds = [...selectedPhotos.values()]
+    void download((signal) => getSelectedPhotosZip(token, photoIds, signal),
+      'family-selected-photos.zip', 'Одно из выбранных фото больше недоступно. Сбрось выбор и попробуй снова.')
+  }
+
   return (
     <>
       <main hidden={selection !== null}>
@@ -76,7 +91,7 @@ function ArchiveMonth({ token, account, onBack, month, onMonth }: Props & {
             <ChevronLeft size={22} aria-hidden="true" />
           </Button>
         } />
-        <form className="archive-month-filter" onSubmit={(event) => {
+        <form key={month} className="archive-month-filter" onSubmit={(event) => {
           event.preventDefault()
           const value = new FormData(event.currentTarget).get('month')
           if (typeof value === 'string' && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value) && !value.startsWith('0000-')) onMonth(value)
@@ -86,17 +101,41 @@ function ArchiveMonth({ token, account, onBack, month, onMonth }: Props & {
           <Button variant="plain" className="family-profile-link" type="submit">Показать</Button>
           {month && <Button variant="plain" className="family-profile-link" onClick={() => onMonth('')}>Все даты</Button>}
         </form>
+        <div className="archive-selection">
+          {selectedPhotos ? (
+            <>
+              <span role="status">Выбрано: {selectedPhotos.size} из {maxSelected}</span>
+              <Button variant="plain" className="family-profile-link" onClick={() => setSelectedPhotos(null)} disabled={downloading}>
+                Отменить выбор
+              </Button>
+              <Button onClick={downloadPhotos} disabled={!selectedPhotos.size || downloading} aria-busy={downloading}>
+                <Download size={18} aria-hidden="true" /> {downloading ? 'Готовим ZIP…' : 'Скачать ZIP'}
+              </Button>
+            </>
+          ) : (
+            <Button variant="plain" className="family-profile-link" onClick={() => setSelectedPhotos(new Map())}>
+              Выбрать фото
+            </Button>
+          )}
+        </div>
         {[...months].map(([key, { label, entries }]) => (
           <section className="archive-month" key={key} aria-labelledby={`archive-month-${key}`}>
             <h2 id={`archive-month-${key}`}>{label}</h2>
             <ul className="archive-grid">
-              {entries.map(({ post, photo, position }) => (
-                <li key={photo.id}>
-                  <ArchivePhoto token={token} postId={post.id} photoId={photo.id}
-                    label={`Открыть запись от ${archiveDate(post)}, фото ${position + 1} из ${post.photos.length}`}
-                    onOpen={(button) => open(post.id, photo.id, button)} />
-                </li>
-              ))}
+              {entries.map(({ post, photo, position }) => {
+                const key = photo.sha256 || photo.id
+                const selected = selectedPhotos?.has(key)
+                const subject = `фото ${position + 1} из ${post.photos.length}, запись от ${archiveDate(post)}`
+                return (
+                  <li key={photo.id}>
+                    <ArchivePhoto token={token} postId={post.id} photoId={photo.id}
+                      label={selectedPhotos ? subject : `Открыть ${subject}`}
+                      selected={selected}
+                      disabled={downloading || (selectedPhotos?.size === maxSelected && !selected)}
+                      onOpen={(button) => selectedPhotos ? togglePhoto(key, photo.id) : open(post.id, photo.id, button)} />
+                  </li>
+                )
+              })}
             </ul>
           </section>
         ))}

@@ -1,0 +1,4 @@
+services:
+  db:
+    network_mode: none
+    restart: "no"

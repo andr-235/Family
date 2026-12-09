@@ -12,6 +12,12 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
+.family-loading {
+  padding: 24px 16px;
+  color: #bfb6c8;
+  text-align: center;
+}
+
 input, button { font: inherit; }
 button:not(:disabled) { cursor: pointer; }
 :focus-visible { outline: 2px solid #c6a9f3; outline-offset: 3px; }

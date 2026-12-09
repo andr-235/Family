@@ -9,9 +9,9 @@ import { useHouseholdProfiles } from '../hooks/useHouseholdProfiles'
 import { EditProfileDialog } from './EditProfileDialog'
 import { ProfileInvitation } from './ProfileInvitation'
 
-type Props = { account: Account; token: string; busy: boolean; onLogout: () => void; onSecurity: () => void; onMemories: () => void; onWhatsNew: () => void; onFavorites: () => void; onDeleted: () => void; onArchive: () => void; onAlbums: () => void }
+type Props = { account: Account; token: string; busy: boolean; onLogout: () => void; onSecurity: () => void; onStorage: () => void; onMemories: () => void; onWhatsNew: () => void; onFavorites: () => void; onDeleted: () => void; onArchive: () => void; onAlbums: () => void }
 
-export function Profile({ account, token, busy, onLogout, onSecurity, onMemories, onWhatsNew, onFavorites, onDeleted, onArchive, onAlbums }: Props) {
+export function Profile({ account, token, busy, onLogout, onSecurity, onStorage, onMemories, onWhatsNew, onFavorites, onDeleted, onArchive, onAlbums }: Props) {
   const household = useHouseholdProfiles()
   const profile = household?.profiles.find((item) => item.id === account.id)
   const avatar = household?.avatarFor(profile?.avatar_revision)
@@ -41,6 +41,7 @@ export function Profile({ account, token, busy, onLogout, onSecurity, onMemories
           {account.role === 'owner' && <ProfileInvitation token={token} disabled={busy} />}
           <Button variant="plain" className="family-profile-link" disabled={busy} onClick={onDeleted}>Удалённые записи</Button>
           {account.role === 'owner' && <ZipDownloadButton token={token} disabled={busy} />}
+          <Button variant="plain" className="family-profile-link" disabled={busy} onClick={onStorage}>Место в хранилище</Button>
           <Button variant="plain" className="family-profile-link" disabled={busy} onClick={onSecurity}>Безопасность</Button>
           <Button variant="plain" className="family-profile-link" disabled={busy} onClick={onLogout}>{busy ? 'Выходим…' : 'Выйти'}</Button>
         </div>

@@ -895,6 +895,21 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             [post["id"] for post in reversed(dated)],
         )
 
+        selection_url = f"{PREFIX}/photo-archive/selection.zip"
+        selection = {"photo_ids": [earlier["id"]]}
+        status, headers, archive = await request(
+            app, "POST", selection_url, bearer=owner, payload=selection
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        with ZipFile(BytesIO(archive)) as files:
+            self.assertEqual(files.namelist(), ["photo-001.png"])
+            self.assertEqual(files.read("photo-001.png"), contents)
+        earlier_url = f"{POSTS}/{dated[1]['id']}"
+        await self._status(204, "DELETE", earlier_url, bearer=member)
+        await self._status(404, "POST", selection_url, bearer=owner, payload=selection)
+        await self._status(200, "POST", f"{earlier_url}/restore", bearer=member)
+
     async def _status(self, expected: int, method: str, path: str, **kwargs) -> None:
         status, _, _ = await request(app, method, path, **kwargs)
         self.assertEqual(status, expected, f"{method} {path}")

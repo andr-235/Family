@@ -54,3 +54,28 @@
 }
 
 .archive-state p { margin: 0 0 12px; }
+
+.archive-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #dcd0e5;
+}
+
+.archive-photo-marker {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #e6d9fcaa;
+  border-radius: 50%;
+  color: #232032;
+  background: #232032cc;
+}
+
+.archive-photo[aria-pressed='true'] { border-color: #cab4e2; }
+.archive-photo[aria-pressed='true'] .archive-photo-marker { background: #e6d9fc; }

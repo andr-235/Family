@@ -1,4 +1,4 @@
-import { Bookmark, FolderOpen, Pin } from 'lucide-react'
+import { Bookmark, FolderOpen, Pin, Search } from 'lucide-react'
 import { useState } from 'react'
 import type { Account } from '../api/auth'
 import type { Post } from '../api/posts'
@@ -18,16 +18,21 @@ type Props = {
   onNewPost: () => void
   onEdit: (post: Post) => void
   onOpenAlbum: (albumId: string) => void
+  onSearch: () => void
 }
 
-export function Feed({ token, account, onNewPost, onEdit, onOpenAlbum }: Props) {
+export function Feed({ token, account, onNewPost, onEdit, onOpenAlbum, onSearch }: Props) {
   const [albumPostId, setAlbumPostId] = useState<string | null>(null)
   const { replacePost, posts, status, hasMore, showMore, retry, remove, deletingId, togglePin, pinning } = useFeed(token)
   const favorites = useFavoriteFlags(token, posts)
 
   return (
     <main className="feed" aria-label="Семейная лента">
-      <PageHeader title="Family" />
+      <PageHeader title="Family" trailing={
+        <Button type="button" variant="plain" aria-label="Поиск по записям" onClick={onSearch}>
+          <Search size={22} aria-hidden="true" />
+        </Button>
+      } />
       {posts.map((post) => {
         const own = post.author_id === account.id
         const album = post.album
