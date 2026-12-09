@@ -7,6 +7,7 @@ export type Post = {
   text: string | null
   created_at: string
   photos: Photo[]
+  hearted: boolean
 }
 
 export type DeletedPost = {
@@ -33,6 +34,23 @@ export async function getPosts(token: string, offset: number, signal: AbortSigna
     signal,
   })
   return data
+}
+
+export async function getPost(token: string, postId: string, signal: AbortSignal) {
+  const { data } = await api.get<Post>(postPath(postId), {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  })
+  return data
+}
+
+export async function setPostHeart(token: string, postId: string, hearted: boolean, signal: AbortSignal) {
+  await api({
+    method: hearted ? 'PUT' : 'DELETE',
+    url: `${postPath(postId)}/heart`,
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  })
 }
 
 export async function getPostPhoto(token: string, postId: string, photoId: string, signal: AbortSignal) {

@@ -14,6 +14,7 @@ from app.models.post_photo import PostPhoto
 from app.repositories.posts import PostsRepository
 from app.services.errors import (
     InvalidPostError,
+    OwnPostHeartError,
     PostAlreadyActiveError,
     PostForbiddenError,
     PostNotFoundError,
@@ -112,6 +113,13 @@ class PostsService:
             post = await self._lock_owned(post_id, author_id)
             post.deleted_at = datetime.now(UTC)
 
+    async def set_heart(self, post_id: UUID, account_id: UUID, enabled: bool) -> None:
+        async with self.begin():
+            post = await self._lock_visible(post_id)
+            if post.author_id == account_id:
+                raise OwnPostHeartError
+            post.hearted_by = account_id if enabled else None
+
     async def list_deleted(self, author_id: UUID) -> list[Post]:
         return await self.posts.list_deleted(
             author_id, datetime.now(UTC) - RESTORE_WINDOW
@@ -148,11 +156,15 @@ class PostsService:
         return self.storage.path(photo.storage_key), photo.content_type
 
     async def _lock_owned(self, post_id: UUID, author_id: UUID) -> Post:
+        post = await self._lock_visible(post_id)
+        if post.author_id != author_id:
+            raise PostForbiddenError
+        return post
+
+    async def _lock_visible(self, post_id: UUID) -> Post:
         post = await self.posts.get_for_update(post_id)
         if post is None or post.deleted_at is not None:
             raise PostNotFoundError
-        if post.author_id != author_id:
-            raise PostForbiddenError
         return post
 
     async def _discard_failed_uploads(

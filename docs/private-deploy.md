@@ -6,13 +6,7 @@
 
 ## Запуск
 
-Если база новая или появились миграции, сначала выполни из корня проекта:
-
-```powershell
-docker compose -f compose.yaml -f compose.private.yaml run --build --rm api alembic upgrade head
-```
-
-Дальше:
+API применяет миграции при старте. Если миграция завершится ошибкой, API не запустится. Выполни из корня проекта:
 
 ```powershell
 task local:up

@@ -83,6 +83,22 @@ async def edit_post(
     return _post_response(post)
 
 
+@router.put("/{post_id}/heart", status_code=204)
+async def add_heart(
+    post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    await service.set_heart(post_id, account.id, enabled=True)
+    return Response(status_code=204, headers=_private)
+
+
+@router.delete("/{post_id}/heart", status_code=204)
+async def remove_heart(
+    post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    await service.set_heart(post_id, account.id, enabled=False)
+    return Response(status_code=204, headers=_private)
+
+
 @router.delete("/{post_id}", status_code=204)
 async def delete_post(
     post_id: UUID, account: CurrentAccountDep, service: PostsServiceDep
@@ -153,6 +169,7 @@ def _post_response(post: Post) -> PostResponse:
         updated_at=post.updated_at.astimezone(UTC)
         if post.updated_at is not None
         else None,
+        hearted=post.hearted_by is not None,
         photos=[
             PhotoResponse(
                 id=photo.id,

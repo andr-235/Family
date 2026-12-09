@@ -4,16 +4,20 @@ import { toast } from 'sonner'
 import { HttpError } from '../api/client'
 import { createPost, updatePost } from '../api/posts'
 import type { Post } from '../api/posts'
+import { readPostDraft, savePostDraft } from '../storage/postDraft'
 
 export const photoLimit = 10
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
 type Preview = { file: File; url: string }
 type DraftPhoto = Preview | { id: string }
 
-export function useNewPost(token: string, onPublished: () => void, post?: Post) {
+export function useNewPost(token: string, accountId: string, onPublished: () => void, post?: Post) {
   const [photos, setPhotos] = useState<DraftPhoto[]>(() => post?.photos.map(({ id }) => ({ id })) ?? [])
   const [text, setText] = useState(post?.text ?? '')
   const [busy, setBusy] = useState(false)
+  const [loadingDraft, setLoadingDraft] = useState(!post)
+  const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving')
+  const latestSave = useRef(0)
   const previews = useRef(new Set<string>())
   const request = useRef<AbortController | null>(null)
 
@@ -26,10 +30,49 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
     }
   }, [])
 
+  useEffect(() => {
+    if (post) return
+    let cancelled = false
+    void readPostDraft(accountId).then(({ draft, available }) => {
+      if (cancelled) return
+      if (draft) {
+        setText(draft.text)
+        setPhotos(draft.files.map((file) => {
+          const url = URL.createObjectURL(file)
+          previews.current.add(url)
+          return { file, url }
+        }))
+      }
+      setDraftStatus(available ? 'saved' : 'unavailable')
+      setLoadingDraft(false)
+    })
+    return () => { cancelled = true }
+  }, [accountId, post])
+
+  function saveDraft(nextText: string, nextPhotos: DraftPhoto[]) {
+    if (post) return
+    const version = ++latestSave.current
+    const files = nextPhotos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
+    setDraftStatus('saving')
+    void savePostDraft(accountId, nextText || files.length ? { text: nextText, files } : null)
+      .then((saved) => {
+        if (version === latestSave.current) setDraftStatus(saved ? 'saved' : 'unavailable')
+      })
+  }
+
+  function discardDraft() {
+    if (post || loadingDraft || request.current) return
+    for (const url of previews.current) URL.revokeObjectURL(url)
+    previews.current.clear()
+    setPhotos([])
+    setText('')
+    saveDraft('', [])
+  }
+
   function addPhotos(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ''
-    if (!files.length || request.current) return
+    if (!files.length || loadingDraft || request.current) return
 
     if (photos.length + files.length > photoLimit) {
       toast.error('К записи можно добавить до 10 фото.')
@@ -48,7 +91,9 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
       previews.current.add(url)
       return { file, url }
     })
-    setPhotos([...photos, ...added])
+    const nextPhotos = [...photos, ...added]
+    setPhotos(nextPhotos)
+    saveDraft(text, nextPhotos)
   }
 
   function removePhoto(index: number) {
@@ -59,7 +104,9 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
       URL.revokeObjectURL(photo.url)
       previews.current.delete(photo.url)
     }
-    setPhotos(photos.filter((_, position) => position !== index))
+    const nextPhotos = photos.filter((_, position) => position !== index)
+    setPhotos(nextPhotos)
+    saveDraft(text, nextPhotos)
   }
 
   function movePhoto(index: number, direction: -1 | 1) {
@@ -70,10 +117,14 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
     const [photo] = ordered.splice(index, 1)
     ordered.splice(target, 0, photo)
     setPhotos(ordered)
+    saveDraft(text, ordered)
   }
 
   function changeText(event: ChangeEvent<HTMLTextAreaElement>) {
-    setText(event.currentTarget.value)
+    if (loadingDraft || request.current) return
+    const value = event.currentTarget.value
+    setText(value)
+    saveDraft(value, photos)
   }
 
   const trimmedText = text.trim()
@@ -86,7 +137,7 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canPublish || request.current) return
+    if (!canPublish || loadingDraft || request.current) return
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
@@ -101,6 +152,9 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
       } else {
         const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
         await createPost(token, trimmedText, files, controller.signal)
+        if (!(await savePostDraft(accountId, null))) {
+          toast.warning('Запись опубликована, но не удалось удалить сохранённый черновик.')
+        }
       }
       if (controller.signal.aborted) return
       toast.success(post ? 'Изменения сохранены.' : 'Запись опубликована.')
@@ -112,12 +166,16 @@ export function useNewPost(token: string, onPublished: () => void, post?: Post) 
       else if (status === 415) toast.error('Формат фото не поддерживается.')
       else if (post && status === 404) toast.error('Эта запись больше недоступна.')
       else if (post && status === 403) toast.error('Эту запись может изменить только автор.')
-      else toast.error(post ? 'Не удалось сохранить изменения. Черновик остался на экране.' : 'Не удалось опубликовать запись. Черновик сохранён на экране.')
+      else toast.error(post ? 'Не удалось сохранить изменения. Черновик остался на экране.' : 'Не удалось опубликовать запись. Черновик не очищен.')
     } finally {
       if (!controller.signal.aborted) setBusy(false)
       request.current = null
     }
   }
 
-  return { photos, text, busy, canPublish, addPhotos, removePhoto, movePhoto, changeText, publish }
+  return {
+    photos, text, busy: busy || loadingDraft, canPublish,
+    draftStatus, loadingDraft, discardDraft,
+    addPhotos, removePhoto, movePhoto, changeText, publish,
+  }
 }

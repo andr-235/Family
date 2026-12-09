@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -10,9 +10,15 @@ from app.models.post_photo import PostPhoto
 
 class Post(Base):
     __tablename__ = "posts"
+    __table_args__ = (
+        CheckConstraint("hearted_by <> author_id", name="ck_posts_heart_not_author"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     author_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    hearted_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("accounts.id", name="fk_posts_hearted_by", ondelete="SET NULL")
+    )
     text: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -6,7 +6,7 @@
 
 ## PostgreSQL для разработки
 
-Можно запустить только базу для разработки API из `.venv` или поднять оба сервиса в Docker. Миграции Alembic запускаются отдельно.
+Можно запустить только базу для разработки API из `.venv` или поднять оба сервиса в Docker. При запуске API миграции Alembic применяются автоматически.
 
 Если `.env` ещё нет, скопируй `.env.example` и задай `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD`. Порт по умолчанию: `127.0.0.1:55432`; его можно переопределить через `POSTGRES_PORT`.
 
@@ -17,7 +17,7 @@ docker compose down
 
 Данные хранятся в именованном томе `pgdata`. Обычный `down` сохраняет базу; `down -v` удаляет том вместе с данными.
 
-Чтобы применить миграции к запущенной базе, выполни `task db:migrate`.
+Чтобы применить миграции вручную без запуска API, выполни `task db:migrate`.
 Команда `uv run --locked alembic upgrade head --sql` покажет SQL без подключения.
 Проверить текущую ревизию базы: `uv run --locked alembic current`.
 
@@ -28,7 +28,6 @@ docker compose down
 
 ```powershell
 task api:docker:up
-task api:docker:migrate
 Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
@@ -45,7 +44,7 @@ API внутри Compose подключается к `db:5432`; адрес с к
 
 ## Вход
 
-После `task db:up` и `task db:migrate` запусти API через `task api:run`.
+После `task db:up` запусти API через `task api:run`.
 Первого владельца создай после миграций, в интерактивном терминале:
 
 ```powershell
