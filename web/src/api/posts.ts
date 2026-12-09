@@ -77,6 +77,14 @@ export async function markCommentsRead(token: string, postId: string, throughId:
   })
 }
 
+export async function updateComment(token: string, postId: string, commentId: string, text: string, signal: AbortSignal) {
+  if (!uuid.test(commentId)) throw new Error('Некорректный адрес комментария')
+  const { data } = await api.patch<PostComment>(`${postPath(postId)}/comments/${commentId}`, { text }, {
+    headers: bearerHeaders(token), signal,
+  })
+  return data
+}
+
 export async function deleteComment(token: string, postId: string, commentId: string, signal: AbortSignal) {
   if (!uuid.test(commentId)) throw new Error('Некорректный адрес комментария')
   await api.delete(`${postPath(postId)}/comments/${commentId}`, {

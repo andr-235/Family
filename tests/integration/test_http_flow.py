@@ -312,11 +312,24 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             self.assertEqual((status, items), (200, [first, second]))
             self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
         await self._check_unread_comments(post_url, owner, member, first, second)
+        first_url = f"{url}/{first['id']}"
+        await self._status(401, "PATCH", first_url, payload={"text": "Private"})
+        await self._status(
+            403, "PATCH", first_url, bearer=member, payload={"text": "Other"}
+        )
+        await self._status(422, "PATCH", first_url, bearer=owner, payload={"text": " "})
+        status, _, revised = await request(
+            app, "PATCH", first_url, bearer=owner, payload={"text": " First revised "}
+        )
+        self.assertEqual((status, revised), (200, {**first, "text": "First revised"}))
+        assert isinstance(revised, dict)
+        status, _, items = await request(app, "GET", url, bearer=member)
+        self.assertEqual((status, items), (200, [revised, second]))
         second_url = f"{url}/{second['id']}"
         await self._status(403, "DELETE", second_url, bearer=owner)
         await self._status(204, "DELETE", second_url, bearer=member)
         await self._status(404, "DELETE", second_url, bearer=member)
-        return [first]
+        return [revised]
 
     async def _check_unread_comments(
         self, post_url: str, owner: str, member: str, first: dict, second: dict

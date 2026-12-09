@@ -1,4 +1,4 @@
-.post-comments-toggle, .post-comment-delete {
+.post-comments-toggle, .post-comment-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -13,7 +13,7 @@
 
 .post-comments-toggle:not(:disabled):hover,
 .post-comments-toggle[aria-expanded='true'],
-.post-comment-delete:not(:disabled):hover {
+.post-comment-action:not(:disabled):hover {
   color: var(--ink);
 }
 
@@ -41,14 +41,25 @@
 .post-comment-content { flex: 1; min-width: 0; }
 .post-comment-content span { color: #bfb6c8; font-size: .8rem; }
 .post-comment-content p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.post-comment-delete { min-width: 44px; }
+.post-comment-action { min-width: 44px; }
 .post-comments-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
   align-items: end;
   gap: 8px;
 }
-.post-comments-form textarea {
+.post-comment-actions, .post-comment-edit > div { display: flex; }
+.post-comment-edit > div { justify-content: flex-end; gap: 8px; }
+.post-comment-edit button {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.post-comment-edit { margin-top: 6px; }
+
+.post-comments-form textarea, .post-comment-edit textarea {
   width: 100%;
   min-width: 0;
   padding: 10px 12px;

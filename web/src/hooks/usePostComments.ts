@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { HttpError } from '../api/client'
-import { createComment, deleteComment, getPostComments, markCommentsRead } from '../api/posts'
+import { createComment, deleteComment, getPostComments, markCommentsRead, updateComment } from '../api/posts'
 import type { PostComment } from '../api/posts'
 
 export function usePostComments(token: string, postId: string, unreadId: string | null) {
@@ -12,6 +12,7 @@ export function usePostComments(token: string, postId: string, unreadId: string 
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController | null>(null)
   const mutating = useRef(false)
@@ -52,6 +53,7 @@ export function usePostComments(token: string, postId: string, unreadId: string 
     if (mutating.current) return
     setItems(null)
     setError('')
+    setEditing(null)
     setOpen(!open)
   }
 
@@ -69,7 +71,7 @@ export function usePostComments(token: string, postId: string, unreadId: string 
       }
     } finally {
       mutating.current = false
-      if (!signal.aborted) setBusy(false)
+      if (request.current) setBusy(false)
     }
   }
 
@@ -84,6 +86,18 @@ export function usePostComments(token: string, postId: string, unreadId: string 
     }, 'Не удалось отправить комментарий.')
   }
 
+  async function saveEdit() {
+    const text = editing?.text.trim()
+    if (!editing || !text) return
+    const { id } = editing
+    await mutate(async (signal) => {
+      const updated = await updateComment(token, postId, id, text, signal)
+      if (signal.aborted) return
+      setItems((current) => current?.map((item) => item.id === id ? updated : item) ?? null)
+      setEditing(null)
+    }, 'Не удалось сохранить комментарий.')
+  }
+
   async function remove(commentId: string) {
     await mutate(async (signal) => {
       await deleteComment(token, postId, commentId, signal)
@@ -91,5 +105,5 @@ export function usePostComments(token: string, postId: string, unreadId: string 
     }, 'Не удалось удалить комментарий.')
   }
 
-  return { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove, unread }
+  return { open, items, error, draft, setDraft, busy, editing, setEditing, saveEdit, toggle, retry, publish, remove, unread }
 }

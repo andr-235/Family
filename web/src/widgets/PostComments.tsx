@@ -1,4 +1,4 @@
-import { MessageCircle, Send, Trash2 } from 'lucide-react'
+import { MessageCircle, Pencil, Send, Trash2 } from 'lucide-react'
 import { useId } from 'react'
 import { Button } from '../components/Button'
 import { usePostComments } from '../hooks/usePostComments'
@@ -8,7 +8,7 @@ type Props = { postId: string; token: string; accountId: string; unreadId: strin
 
 export function PostComments({ postId, token, accountId, unreadId }: Props) {
   const panelId = useId()
-  const { open, items, error, draft, setDraft, busy, toggle, retry, publish, remove, unread } =
+  const { open, items, error, draft, setDraft, busy, editing, setEditing, saveEdit, toggle, retry, publish, remove, unread } =
     usePostComments(token, postId, unreadId)
 
   return (
@@ -35,13 +35,35 @@ export function PostComments({ postId, token, accountId, unreadId }: Props) {
                   <li key={item.id}>
                     <div className="post-comment-content">
                       <span>{item.author_id === accountId ? 'Ты' : 'Участник семьи'}</span>
-                      <p>{item.text}</p>
+                      {editing?.id === item.id ? (
+                        <form className="post-comment-edit" onSubmit={(event) => {
+                          event.preventDefault()
+                          void saveEdit()
+                        }}>
+                          <textarea aria-label="Редактировать текст комментария" rows={2} maxLength={1000}
+                            autoFocus readOnly={busy} value={editing.text}
+                            onChange={(event) => setEditing({ id: item.id, text: event.target.value })} />
+                          <div>
+                            <Button variant="plain" disabled={busy} onClick={() => setEditing(null)}>Отмена</Button>
+                            <Button variant="plain" type="submit"
+                              disabled={busy || !editing.text.trim() || editing.text.trim() === item.text}>
+                              Сохранить
+                            </Button>
+                          </div>
+                        </form>
+                      ) : <p>{item.text}</p>}
                     </div>
-                    {item.author_id === accountId && (
-                      <Button variant="plain" className="post-comment-delete" aria-label="Удалить свой комментарий"
-                        disabled={busy} onClick={() => void remove(item.id)}>
-                        <Trash2 size={16} aria-hidden="true" />
-                      </Button>
+                    {item.author_id === accountId && editing?.id !== item.id && (
+                      <div className="post-comment-actions">
+                        <Button variant="plain" className="post-comment-action" aria-label="Изменить свой комментарий"
+                          disabled={busy || editing !== null} onClick={() => setEditing({ id: item.id, text: item.text })}>
+                          <Pencil size={16} aria-hidden="true" />
+                        </Button>
+                        <Button variant="plain" className="post-comment-action" aria-label="Удалить свой комментарий"
+                          disabled={busy || editing !== null} onClick={() => void remove(item.id)}>
+                          <Trash2 size={16} aria-hidden="true" />
+                        </Button>
+                      </div>
                     )}
                   </li>
                 ))}
