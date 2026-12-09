@@ -3,23 +3,26 @@ import type { Post } from '../api/posts'
 import { PostHeart } from '../components/PostHeart'
 import { PostMeta } from '../components/PostMeta'
 import { PostPhotoCarousel } from '../components/PostPhotoCarousel'
+import { PostComments } from './PostComments'
 
 type Props = {
   post: Post
   token: string
   author: string
-  own: boolean
+  accountId: string
   actions?: ReactNode
   initialPhotoId?: string
 }
 
-export function PostCard({ post, token, author, own, actions, initialPhotoId }: Props) {
+export function PostCard({ post, token, author, accountId, actions, initialPhotoId }: Props) {
+  const own = post.author_id === accountId
   return (
     <article className="feed-post" aria-label="Запись">
       <PostMeta author={author} createdAt={post.created_at} actions={actions} />
       <PostPhotoCarousel postId={post.id} photos={post.photos} token={token} initialPhotoId={initialPhotoId} />
       {post.text && <p className="feed-caption">{post.text}</p>}
       <PostHeart key={post.id} postId={post.id} token={token} hearted={post.hearted} own={own} />
+      <PostComments postId={post.id} token={token} accountId={accountId} />
     </article>
   )
 }

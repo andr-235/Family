@@ -67,7 +67,7 @@ export function ArchivedPost({ token, account, postId, photoId, onBack, onRefres
           )}
           <PostCard post={result.post} token={token}
             author={result.post.author_id === account.id ? account.login : 'Участник семьи'}
-            own={result.post.author_id === account.id} initialPhotoId={photoId} />
+            accountId={account.id} initialPhotoId={photoId} />
         </>
       )}
     </main>

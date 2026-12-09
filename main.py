@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.accounts import router as accounts_router
 from app.api.auth import router as auth_router
+from app.api.comments import router as comments_router
 from app.api.errors import install_post_errors, validation_error
 from app.api.health import router as health_router
 from app.api.invitations import router as invitations_router
@@ -18,6 +19,7 @@ app.include_router(auth_router)
 app.include_router(accounts_router)
 app.include_router(invitations_router)
 app.include_router(posts_router)
+app.include_router(comments_router)
 install_post_errors(app)
 app.middleware("http")(log_request)
 app.add_middleware(

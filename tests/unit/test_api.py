@@ -8,9 +8,19 @@ from loguru import logger
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.api.dependencies import get_auth_service, get_invitations_service
+from app.api.dependencies import (
+    get_auth_service,
+    get_comments_service,
+    get_invitations_service,
+)
 from app.infrastructure.login_limiter import LoginLimiter
-from app.services.errors import InvalidInvitationError, InvitationConflictError
+from app.services.errors import (
+    CommentForbiddenError,
+    CommentNotFoundError,
+    InvalidInvitationError,
+    InvitationConflictError,
+    PostNotFoundError,
+)
 from main import app
 from tests.http_helpers import request
 
@@ -144,6 +154,52 @@ class ApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(headers[b"retry-after"], b"2")
         self.auth.login.assert_not_awaited()
         pipe.incr.assert_not_called()
+
+    async def test_comment_routes_require_session_and_validate_text(self) -> None:
+        service = AsyncMock()
+        app.dependency_overrides[get_comments_service] = lambda: service
+        post_id, comment_id = uuid4(), uuid4()
+        path = f"/api/v1/posts/{post_id}/comments"
+        comment = SimpleNamespace(
+            id=comment_id,
+            author_id=self.account.id,
+            text="Hello",
+            created_at=datetime.now(UTC),
+        )
+        self.assertEqual((await request(app, "GET", path))[0], 401)
+        service.list.assert_not_awaited()
+
+        self.auth.current_account.return_value = self.account
+        service.list.return_value = [comment]
+        service.create.return_value = comment
+        status, headers, items = await request(app, "GET", path, bearer="session")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        assert isinstance(items, list)
+        self.assertEqual(items[0]["id"], str(comment_id))
+
+        for text in ("   ", "a" * 1001, "bad\x00text"):
+            status, _, _ = await request(
+                app, "POST", path, bearer="session", payload={"text": text}
+            )
+            self.assertEqual(status, 422)
+        service.create.assert_not_awaited()
+        status, _, _ = await request(
+            app, "POST", path, bearer="session", payload={"text": " Hello "}
+        )
+        self.assertEqual(status, 201)
+        service.create.assert_awaited_once_with(post_id, self.account.id, "Hello")
+
+        for error, expected in (
+            (CommentForbiddenError, 403),
+            (CommentNotFoundError, 404),
+            (PostNotFoundError, 404),
+        ):
+            service.delete.side_effect = error
+            status, _, _ = await request(
+                app, "DELETE", f"{path}/{comment_id}", bearer="session"
+            )
+            self.assertEqual(status, expected)
 
     async def test_me_and_logout(self) -> None:
         self.assertEqual((await request(app, "GET", "/api/v1/me"))[0], 401)

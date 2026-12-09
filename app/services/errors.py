@@ -28,3 +28,11 @@ class PostAlreadyActiveError(Exception):
 
 class PostRestoreExpiredError(Exception):
     pass
+
+
+class CommentNotFoundError(Exception):
+    pass
+
+
+class CommentForbiddenError(Exception):
+    pass
