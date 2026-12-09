@@ -1,6 +1,7 @@
+import { Maximize2 } from 'lucide-react'
 import { useEffect } from 'react'
 import { usePostPhoto } from '../hooks/usePostPhoto'
-import { PhotoViewer } from './PhotoViewer'
+import { Button } from './Button'
 
 type Props = {
   token: string
@@ -9,10 +10,11 @@ type Props = {
   alt: string
   state: string
   onResult: (ready: boolean) => void
+  onOpen?: () => void
 }
 
-export function PostPhoto({ token, postId, photoId, alt, state, onResult }: Props) {
-  const { frame, photo } = usePostPhoto(token, postId, photoId)
+export function PostPhoto({ token, postId, photoId, alt, state, onResult, onOpen }: Props) {
+  const { frame, photo } = usePostPhoto(token, postId, photoId, 'preview')
   const result = photo ? 'url' in photo : null
 
   useEffect(() => {
@@ -25,8 +27,10 @@ export function PostPhoto({ token, postId, photoId, alt, state, onResult }: Prop
         ? (
           <>
             <img src={photo.url} alt={alt} />
-            {state === 'current' && <PhotoViewer src={photo.url} alt={alt}
-              filename={`family-${photoId}.${photo.extension}`} />}
+            {onOpen && <Button variant="plain" className="photo-viewer-trigger" aria-haspopup="dialog"
+              aria-label={`Открыть на весь экран: ${alt}`} onClick={onOpen}>
+              <Maximize2 size={17} aria-hidden="true" />
+            </Button>}
           </>
         )
         : <span role="status">{photo ? 'Фото недоступно' : 'Загружаем фото…'}</span>}

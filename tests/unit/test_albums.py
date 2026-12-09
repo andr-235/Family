@@ -12,6 +12,8 @@ from app.api.dependencies import (
 from app.repositories.albums import AlbumsRepository
 from app.services.albums import AlbumsService
 from app.services.errors import (
+    AlbumAssignmentConflictError,
+    AlbumCoverUnavailableError,
     AlbumNotFoundError,
     PostForbiddenError,
     PostNotFoundError,
@@ -164,3 +166,96 @@ class AlbumsTest(IsolatedAsyncioTestCase):
             await service.rename(album.id, "Not here")
         with self.assertRaises(AlbumNotFoundError):
             await service.delete(album.id)
+
+    async def test_manual_cover_requires_visible_album_photo_and_can_reset(
+        self,
+    ) -> None:
+        album_id, photo_id = uuid4(), uuid4()
+        album = SimpleNamespace(cover_photo_id=None)
+        repo = Mock(spec_set=AlbumsRepository)
+        repo.lock.return_value = album
+        service = AlbumsService(repo, transaction)
+
+        repo.lock_cover_photo.return_value = False
+        with self.assertRaises(AlbumCoverUnavailableError):
+            await service.set_cover(album_id, photo_id)
+        repo.lock.assert_not_awaited()
+        self.assertIsNone(album.cover_photo_id)
+
+        repo.lock_cover_photo.return_value = True
+        await service.set_cover(album_id, photo_id)
+        self.assertEqual(album.cover_photo_id, photo_id)
+        await service.set_cover(album_id, None)
+        self.assertIsNone(album.cover_photo_id)
+        self.assertEqual(repo.lock_cover_photo.await_count, 2)
+
+    async def test_bulk_add_checks_all_posts_and_does_not_move_silently(self) -> None:
+        album_id, first, second, owner, other = (uuid4() for _ in range(5))
+        repo = Mock(spec_set=AlbumsRepository)
+        repo.lock.return_value = SimpleNamespace(id=album_id)
+        service = AlbumsService(repo, transaction)
+
+        repo.lock_post_authors.return_value = {first: owner}
+        with self.assertRaises(PostNotFoundError):
+            await service.add_posts(album_id, owner, [first, second])
+        repo.lock_post_authors.return_value = {first: owner, second: other}
+        with self.assertRaises(PostForbiddenError):
+            await service.add_posts(album_id, owner, [first, second])
+        repo.lock_post_authors.return_value = {first: owner, second: owner}
+        repo.assigned_elsewhere.return_value = True
+        with self.assertRaises(AlbumAssignmentConflictError):
+            await service.add_posts(album_id, owner, [first, second])
+        repo.assign.assert_not_awaited()
+
+        repo.assigned_elsewhere.return_value = False
+        await service.add_posts(album_id, owner, [first, second, first])
+        repo.lock_post_authors.assert_awaited_with([first, second])
+        self.assertEqual(repo.assign.await_count, 2)
+
+    async def test_cover_and_bulk_routes_require_auth_and_validate_limits(self) -> None:
+        auth, albums = AsyncMock(), AsyncMock()
+        author_id, album_id, post_id, photo_id = (uuid4() for _ in range(4))
+        auth.current_account.return_value = SimpleNamespace(id=author_id, role="member")
+        app.dependency_overrides[get_auth_service] = lambda: auth
+        app.dependency_overrides[get_albums_service] = lambda: albums
+        self.addCleanup(app.dependency_overrides.clear)
+        album = f"/api/v1/albums/{album_id}"
+        cover = f"{album}/cover"
+        posts = f"{album}/posts"
+        body = {"photo_id": str(photo_id)}
+        self.assertEqual((await request(app, "PUT", cover, payload=body))[0], 401)
+        self.assertEqual(
+            (await request(app, "POST", posts, payload={"post_ids": [str(post_id)]}))[
+                0
+            ],
+            401,
+        )
+        self.assertEqual((await request(app, "GET", f"{album}/candidates"))[0], 401)
+        for invalid in ([], [str(post_id)] * 51):
+            self.assertEqual(
+                (
+                    await request(
+                        app,
+                        "POST",
+                        posts,
+                        bearer="session",
+                        payload={"post_ids": invalid},
+                    )
+                )[0],
+                422,
+            )
+        status, headers, _ = await request(
+            app, "PUT", cover, bearer="session", payload=body
+        )
+        self.assertEqual(status, 204)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        albums.set_cover.assert_awaited_once_with(album_id, photo_id)
+        albums.set_cover.side_effect = AlbumCoverUnavailableError
+        self.assertEqual(
+            (await request(app, "PUT", cover, bearer="session", payload=body))[0], 404
+        )
+        status, _, _ = await request(
+            app, "POST", posts, bearer="session", payload={"post_ids": [str(post_id)]}
+        )
+        self.assertEqual(status, 204)
+        albums.add_posts.assert_awaited_once_with(album_id, author_id, [post_id])

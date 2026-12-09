@@ -6,6 +6,8 @@ from app.models.album import Album
 from app.models.post import Post
 from app.repositories.albums import AlbumsRepository
 from app.services.errors import (
+    AlbumAssignmentConflictError,
+    AlbumCoverUnavailableError,
     AlbumNotFoundError,
     PostForbiddenError,
     PostNotFoundError,
@@ -50,6 +52,38 @@ class AlbumsService:
     async def posts(self, album_id: UUID, limit: int, offset: int) -> list[Post]:
         await self._require_album(album_id)
         return await self.albums.list_posts(album_id, limit, offset)
+
+    async def set_cover(self, album_id: UUID, photo_id: UUID | None) -> None:
+        async with self.begin():
+            # Match the post → album lock order of membership changes.
+            if photo_id is not None and not await self.albums.lock_cover_photo(
+                album_id, photo_id
+            ):
+                raise AlbumCoverUnavailableError
+            album = await self._lock_album(album_id)
+            album.cover_photo_id = photo_id
+
+    async def candidates(
+        self, album_id: UUID, author_id: UUID, limit: int, offset: int
+    ) -> list[tuple[Post, Album | None]]:
+        await self._require_album(album_id)
+        return await self.albums.list_candidates(author_id, limit, offset)
+
+    async def add_posts(
+        self, album_id: UUID, author_id: UUID, post_ids: list[UUID]
+    ) -> None:
+        unique_ids = list(dict.fromkeys(post_ids))
+        async with self.begin():
+            authors = await self.albums.lock_post_authors(unique_ids)
+            await self._lock_album(album_id)
+            if set(authors) != set(unique_ids):
+                raise PostNotFoundError
+            if any(owner != author_id for owner in authors.values()):
+                raise PostForbiddenError
+            if await self.albums.assigned_elsewhere(unique_ids, album_id):
+                raise AlbumAssignmentConflictError
+            for post_id in unique_ids:
+                await self.albums.assign(post_id, album_id)
 
     async def get_assignment(self, post_id: UUID, author_id: UUID) -> UUID | None:
         await self._require_author(post_id, author_id)

@@ -5,7 +5,7 @@ import type { Post } from '../api/posts'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { StoredPhotoPreview } from '../components/StoredPhotoPreview'
-import { photoLimit, useNewPost } from '../hooks/useNewPost'
+import { isHeif, photoLimit, useNewPost } from '../hooks/useNewPost'
 import './NewPost.css'
 
 type Props = { token: string; accountId: string; onBack: () => void; onPublished: () => void; post?: Post }
@@ -14,8 +14,10 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
   const reduceMotion = useReducedMotion()
   const {
     photos, text, eventDate, changeEventDate, busy, canPublish, draftStatus, loadingDraft, discardDraft,
+    upload, submitError,
     addPhotos, removePhoto, movePhoto, changeText, publish,
   } = useNewPost(token, accountId, onPublished, post)
+  const uploadLabel = upload === 'processing' ? 'Фото отправлены. Ждём ответа…' : 'Загружаем фото…'
   const hasDraft = !post && (text.length > 0 || photos.length > 0 || eventDate !== '')
 
   return (
@@ -25,7 +27,8 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
           <ChevronLeft aria-hidden="true" size={22} />
         </Button>
       } />
-      <form className="new-post" onSubmit={(event) => void publish(event)} aria-busy={busy}>
+      <p className="sr-only" role="status">{upload === null ? '' : uploadLabel}</p>
+      <form className="new-post" onSubmit={(event) => void publish(event)} aria-busy={loadingDraft}>
         {photos.length > 0 && (
           <ul className="new-post-photos" aria-label="Выбранные фото">
             {photos.map((photo, index) => {
@@ -35,7 +38,8 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
                   layout={post && !reduceMotion ? 'position' : false}
                   transition={{ duration: 0.34, ease: [0.35, 0, 0.3, 1] }}>
                   {'url' in photo
-                    ? <img src={photo.url} alt={alt} />
+                    ? (isHeif(photo.file) ? <span className="new-post-heif">{alt} · HEIF</span>
+                      : <img src={photo.url} alt={alt} />)
                     : post && <StoredPhotoPreview token={token} postId={post.id} photoId={photo.id} alt={alt} />}
                   <Button variant="plain" disabled={busy} aria-label={`Убрать фото ${index + 1}`}
                     onClick={() => removePhoto(index)}><X aria-hidden="true" size={17} /></Button>
@@ -54,7 +58,7 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
         )}
         <p className="new-post-count">{photos.length} из {photoLimit} фото</p>
         <label className="new-post-picker" data-disabled={busy || photos.length >= photoLimit}>
-          <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple
+          <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic" multiple
             disabled={busy || photos.length >= photoLimit} onChange={addPhotos} />
           <ImagePlus aria-hidden="true" size={21} />
           Добавить фото
@@ -91,8 +95,22 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
             </Button>
           </div>
         )}
+        {upload !== null && (
+          <div className="new-post-upload">
+            <div className="new-post-upload-label">
+              <span>{uploadLabel}</span>
+              {typeof upload === 'number' && <span aria-hidden="true">{upload}%</span>}
+            </div>
+            {upload !== 'processing' && (
+              <progress max={100} value={typeof upload === 'number' ? upload : undefined} aria-label="Передача фото" />
+            )}
+          </div>
+        )}
+        {submitError && <p className="new-post-submit-error" role="alert">{submitError.message}</p>}
         <Button type="submit" disabled={busy || !canPublish}>
-          {post ? (busy ? 'Сохраняем…' : 'Сохранить') : (busy ? 'Публикуем…' : 'Опубликовать')}
+          {busy ? (post ? 'Сохраняем…' : 'Публикуем…')
+            : submitError?.retryable ? 'Повторить отправку'
+            : post ? 'Сохранить' : 'Опубликовать'}
         </Button>
       </form>
     </main>

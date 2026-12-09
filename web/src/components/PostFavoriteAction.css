@@ -1,0 +1,14 @@
+.favorite-action-compact {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  color: #dec7f3;
+  background: transparent;
+  cursor: pointer;
+}
+.favorite-action-compact:hover:not(:disabled) { background: #e6d9fc1e; color: var(--ink); }
+.favorite-action-compact:disabled { opacity: 0.6; cursor: default; }

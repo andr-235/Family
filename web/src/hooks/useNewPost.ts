@@ -8,14 +8,21 @@ import { readPostDraft, savePostDraft } from '../storage/postDraft'
 
 export const photoLimit = 10
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
+
+export function isHeif(file: File) {
+  return ['image/heic', 'image/heif'].includes(file.type) || /\.(heic|heif)$/i.test(file.name)
+}
 type Preview = { file: File; url: string }
 type DraftPhoto = Preview | { id: string }
+type UploadState = number | 'unknown' | 'processing' | null
 
 export function useNewPost(token: string, accountId: string, onPublished: () => void, post?: Post) {
   const [photos, setPhotos] = useState<DraftPhoto[]>(() => post?.photos.map(({ id }) => ({ id })) ?? [])
   const [text, setText] = useState(post?.text ?? '')
   const [eventDate, setEventDate] = useState(post?.event_date ?? '')
   const [busy, setBusy] = useState(false)
+  const [upload, setUpload] = useState<UploadState>(null)
+  const [submitError, setSubmitError] = useState<{ message: string; retryable: boolean } | null>(null)
   const [loadingDraft, setLoadingDraft] = useState(!post)
   const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving')
   const latestSave = useRef(0)
@@ -86,8 +93,8 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
       toast.error('Размер каждого фото не должен превышать 20 МБ.')
       return
     }
-    if (files.some((file) => file.type && !photoTypes.includes(file.type))) {
-      toast.error('Можно загрузить только JPEG, PNG или WebP.')
+    if (files.some((file) => file.type && !photoTypes.includes(file.type) && !isHeif(file))) {
+      toast.error('Можно загрузить JPEG, PNG, WebP или HEIC/HEIF.')
       return
     }
     const added = files.map((file) => {
@@ -152,17 +159,27 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
+    setSubmitError(null)
+    const hasUploads = photos.some((photo) => 'file' in photo)
+    setUpload(hasUploads ? 'unknown' : null)
+
+    const onUploadProgress = hasUploads ? (loaded: number, total?: number) => {
+      if (request.current !== controller || controller.signal.aborted || !total || total < 0) return
+      setUpload((current) => current === 'processing' || loaded >= total
+        ? 'processing'
+        : Math.max(typeof current === 'number' ? current : 0, Math.floor(loaded / total * 100)))
+    } : undefined
 
     try {
       if (post) {
         await updatePost(
           token, post.id, changedText ? trimmedText : undefined,
           changedPhotos ? photos.map((photo) => 'file' in photo ? photo.file : photo) : undefined,
-          controller.signal, changedDate ? eventDate : undefined,
+          controller.signal, changedDate ? eventDate : undefined, onUploadProgress,
         )
       } else {
         const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
-        await createPost(token, trimmedText, files, controller.signal, eventDate)
+        await createPost(token, trimmedText, files, controller.signal, eventDate, onUploadProgress)
         if (!(await savePostDraft(accountId, null))) {
           toast.warning('Запись опубликована, но не удалось удалить сохранённый черновик.')
         }
@@ -173,20 +190,26 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
     } catch (error) {
       if (controller.signal.aborted) return
       const status = error instanceof HttpError ? error.status : undefined
-      if (status === 413) toast.error('Фото слишком большое. Максимум 20 МБ на файл.')
-      else if (status === 415) toast.error('Формат фото не поддерживается.')
-      else if (post && status === 404) toast.error('Эта запись больше недоступна.')
-      else if (post && status === 403) toast.error('Эту запись может изменить только автор.')
-      else toast.error(post ? 'Не удалось сохранить изменения. Черновик остался на экране.' : 'Не удалось опубликовать запись. Черновик не очищен.')
+      const retryable = status === undefined || status === 408 || status === 429 || status >= 500
+      const message = status === 413 ? 'Фото слишком большое. Максимум 20 МБ на файл.'
+        : status === 415 ? 'Формат фото не поддерживается.'
+        : post && status === 404 ? 'Эта запись больше недоступна.'
+        : post && status === 403 ? 'Эту запись может изменить только автор.'
+        : post ? 'Не удалось сохранить изменения. Выбранные фото остались.'
+        : 'Не удалось опубликовать запись. Черновик не очищен.'
+      setSubmitError({ message, retryable })
     } finally {
-      if (!controller.signal.aborted) setBusy(false)
+      if (!controller.signal.aborted) {
+        setBusy(false)
+        setUpload(null)
+      }
       request.current = null
     }
   }
 
   return {
     photos, text, eventDate, changeEventDate, busy: busy || loadingDraft, canPublish,
-    draftStatus, loadingDraft, discardDraft,
+    draftStatus, loadingDraft, discardDraft, upload, submitError,
     addPhotos, removePhoto, movePhoto, changeText, publish,
   }
 }

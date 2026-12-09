@@ -12,16 +12,22 @@ from starlette.concurrency import run_in_threadpool
 from app.api.dependencies import CurrentAccountDep, PostsServiceDep
 from app.api.headers import PRIVATE_NO_STORE
 from app.api.post_form import multipart_schema, post_form
-from app.infrastructure.photo_storage import IMAGE_TYPES, MAX_PHOTO_BYTES
+from app.infrastructure.photo_preview import render_jpeg
+from app.infrastructure.photo_storage import (
+    IMAGE_TYPES,
+    MAX_PHOTO_BYTES,
+    InvalidPhotoError,
+)
 from app.models.post import Post
-from app.schemas.posts import FeedResponse, PhotoResponse, PostResponse
+from app.schemas.albums import AlbumResponse
+from app.schemas.posts import FeedWithAlbumsResponse, PhotoResponse, PostResponse
 from app.services.posts import MAX_PHOTOS
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 _upload_body_limit = MAX_PHOTOS * MAX_PHOTO_BYTES + 3 * 1024 * 1024
 
 
-@router.get("")
+@router.get("", response_model_exclude_unset=True)
 async def list_posts(
     account: CurrentAccountDep,
     service: PostsServiceDep,
@@ -30,22 +36,34 @@ async def list_posts(
     offset: Annotated[int, Query(ge=0)] = 0,
     pin_first: bool = False,
     archive: bool = False,
-) -> FeedResponse:
+    archive_month: Annotated[
+        str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    ] = None,
+) -> FeedWithAlbumsResponse:
     if archive:
-        posts, digests = await service.archive(limit, offset)
+        if archive_month and archive_month.startswith("0000-"):
+            raise HTTPException(422, "Некорректный год фотоархива.")
+        posts, digests = await service.archive(limit, offset, month=archive_month)
         unread = {}
     else:
         posts = await service.list(limit, offset, pin_first=pin_first)
         digests = {}
         unread = await service.unread_comments(posts, account.id)
+    albums = {} if archive else await service.albums_for_posts(posts)
     response.headers.update(PRIVATE_NO_STORE)
-    return FeedResponse(
+    result = FeedWithAlbumsResponse(
         items=[
             _post_response(post, unread.get(post.id), digests=digests) for post in posts
         ],
         limit=limit,
         offset=offset,
     )
+    if albums:
+        result.albums_by_post = {
+            post_id: AlbumResponse(id=album.id, name=album.name)
+            for post_id, album in albums.items()
+        }
+    return result
 
 
 @router.post(
@@ -206,7 +224,7 @@ async def get_photo_zip(
         200: {
             "content": {
                 mime: {"schema": {"type": "string", "format": "binary"}}
-                for mime in IMAGE_TYPES.values()
+                for mime in sorted({*IMAGE_TYPES.values(), "image/heic"})
             }
         }
     },
@@ -224,6 +242,49 @@ async def get_photo(
         media_type=content_type,
         headers={**PRIVATE_NO_STORE, "X-Content-Type-Options": "nosniff"},
         background=BackgroundTask(file.close),
+    )
+
+
+@router.get(
+    "/{post_id}/photos/{photo_id}/preview",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "image/jpeg": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
+async def get_photo_preview(
+    post_id: UUID, photo_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    return await _render_photo(post_id, photo_id, service, 800)
+
+
+@router.get(
+    "/{post_id}/photos/{photo_id}/display",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+async def get_photo_display(
+    post_id: UUID, photo_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> Response:
+    return await _render_photo(post_id, photo_id, service, 2400)
+
+
+async def _render_photo(
+    post_id: UUID, photo_id: UUID, service: PostsServiceDep, max_edge: int
+) -> Response:
+    path, _ = await service.photo(post_id, photo_id)
+    try:
+        preview = await run_in_threadpool(render_jpeg, path, max_edge)
+    except FileNotFoundError, InvalidPhotoError:
+        raise HTTPException(404, "Фото не найдено.", headers=PRIVATE_NO_STORE) from None
+    return Response(
+        preview,
+        media_type="image/jpeg",
+        headers={**PRIVATE_NO_STORE, "X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -255,6 +316,7 @@ def _post_response(
             PhotoResponse(
                 id=photo.id,
                 position=photo.position,
+                content_type=photo.content_type,
                 sha256=digests.get(photo.id, photo.sha256) if digests else photo.sha256,
                 url=f"/api/v1/posts/{post.id}/photos/{photo.id}",
             )

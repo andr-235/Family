@@ -15,7 +15,8 @@ export function usePhotoSwipe(enabled: boolean, move: (step: number) => void): H
       ignoreClick.current = false
       start.current = null
       if (!enabled || event.pointerType !== 'touch') return
-      if (event.target instanceof Element && event.target.closest('dialog')) return
+      if (event.target instanceof Element &&
+        event.target.closest('dialog') !== event.currentTarget.closest('dialog')) return
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
     },
     onPointerUp(event) {

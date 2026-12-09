@@ -38,8 +38,16 @@ function groupPhotos(posts: Post[]) {
   return months
 }
 
-export function PhotoArchive({ token, account, onBack }: Props) {
-  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token, { archive: true })
+export function PhotoArchive(props: Props) {
+  const [month, setMonth] = useState('')
+  return <ArchiveMonth key={month} {...props} month={month} onMonth={setMonth} />
+}
+
+function ArchiveMonth({ token, account, onBack, month, onMonth }: Props & {
+  month: string
+  onMonth: (month: string) => void
+}) {
+  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token, { archive: true, archiveMonth: month })
   const [selection, setSelection] = useState<Selection | null>(null)
   const returnTo = useRef<{ top: number; button: HTMLButtonElement } | null>(null)
   const profileBack = useRef<HTMLButtonElement>(null)
@@ -68,6 +76,16 @@ export function PhotoArchive({ token, account, onBack }: Props) {
             <ChevronLeft size={22} aria-hidden="true" />
           </Button>
         } />
+        <form className="archive-month-filter" onSubmit={(event) => {
+          event.preventDefault()
+          const value = new FormData(event.currentTarget).get('month')
+          if (typeof value === 'string' && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(value) && !value.startsWith('0000-')) onMonth(value)
+        }}>
+          <label>Месяц архива <input type="month" name="month" defaultValue={month}
+            min="0001-01" max="9999-12" required /></label>
+          <Button variant="plain" className="family-profile-link" type="submit">Показать</Button>
+          {month && <Button variant="plain" className="family-profile-link" onClick={() => onMonth('')}>Все даты</Button>}
+        </form>
         {[...months].map(([key, { label, entries }]) => (
           <section className="archive-month" key={key} aria-labelledby={`archive-month-${key}`}>
             <h2 id={`archive-month-${key}`}>{label}</h2>
@@ -91,7 +109,7 @@ export function PhotoArchive({ token, account, onBack }: Props) {
             </>
           )}
           {status === 'ready' && !hasMore && months.size === 0 && (
-            <p>Здесь появятся фотографии из семейной ленты.</p>
+            <p>{month ? 'За этот месяц фотографий нет.' : 'Здесь появятся фотографии из семейной ленты.'}</p>
           )}
           {status === 'ready' && hasMore && (
             <>

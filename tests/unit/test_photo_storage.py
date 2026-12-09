@@ -29,6 +29,24 @@ class PhotoStorageTest(TestCase):
                 storage.fingerprints({first.key: same.key}), {first.key: first.sha256}
             )
 
+    def test_heif_original_and_safe_display(self) -> None:
+        from PIL import Image
+
+        from app.infrastructure.photo_preview import render_jpeg
+
+        with TemporaryDirectory() as folder, BytesIO() as raw:
+            with Image.new("RGB", (72, 36), "blue") as image:
+                image.save(raw, format="HEIF")
+            original = raw.getvalue()
+            storage = PhotoStorage(Path(folder))
+            (saved,) = storage.save([raw])
+            path = storage.path(saved.key)
+            self.assertIn(saved.content_type, ("image/heif", "image/heic"))
+            self.assertEqual(path.read_bytes(), original)
+            with Image.open(BytesIO(render_jpeg(path))) as display:
+                self.assertEqual(display.format, "JPEG")
+                self.assertEqual(display.size, (72, 36))
+
     def test_limit_uses_actual_file_size(self) -> None:
         with TemporaryDirectory() as folder:
             root = Path(folder)

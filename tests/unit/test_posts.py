@@ -47,6 +47,9 @@ class MemoryPosts:
             if post.id != post_id:
                 post.pinned = False
 
+    async def list_post_albums(self, post_ids):
+        return {}
+
     async def unread_comments(self, post_ids, reader_id):
         return {}
 
@@ -386,7 +389,9 @@ class PostsApiTest(IsolatedAsyncioTestCase):
         )
         url = POSTS + "/" + post["id"]
         first, second = post["photos"]
-        self.assertEqual(set(first), {"id", "position", "url", "sha256"})
+        self.assertEqual(
+            set(first), {"id", "position", "url", "sha256", "content_type"}
+        )
         self.assertEqual((await self.call("GET", first["url"], bearer=None))[0], 401)
         status, headers, body = await self.call("GET", first["url"], bearer="member")
         self.assertEqual((status, body), (200, red))

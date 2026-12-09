@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { getFavoritePosts } from '../api/favorites'
+import { getMemories } from '../api/memories'
 import { getPosts } from '../api/posts'
 import type { Post } from '../api/posts'
 
-export function usePostPages(token: string, { refreshOnReturn = false, pinFirst = false, archive = false } = {}) {
+export function usePostPages(token: string, { refreshOnReturn = false, pinFirst = false, archive = false, archiveMonth = '', memoriesDay = '', favorites = false } = {}) {
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [posts, setPosts] = useState<Post[]>([])
@@ -13,8 +15,13 @@ export function usePostPages(token: string, { refreshOnReturn = false, pinFirst 
     const controller = new AbortController()
     let loaded = false
     let refresh: AbortController | undefined
+    const loadPage = (pageOffset: number, signal: AbortSignal) => {
+      if (favorites) return getFavoritePosts(token, pageOffset, signal)
+      if (memoriesDay) return getMemories(token, memoriesDay, pageOffset, signal)
+      return getPosts(token, pageOffset, signal, { pinFirst, archive, archiveMonth })
+    }
 
-    void getPosts(token, offset, controller.signal, { pinFirst, archive }).then(({ items, limit, offset: pageOffset }) => {
+    void loadPage(offset, controller.signal).then(({ items, limit, offset: pageOffset }) => {
       if (controller.signal.aborted) return
       setPosts((previous) => {
         const byId = new Map((offset ? previous : []).map((post) => [post.id, post]))
@@ -32,7 +39,7 @@ export function usePostPages(token: string, { refreshOnReturn = false, pinFirst 
       const byId = new Map<string, Post>()
       let next: number | null = 0
       while (next !== null && next <= offset) {
-        const { items, limit, offset: pageOffset } = await getPosts(token, next, signal, { pinFirst, archive })
+        const { items, limit, offset: pageOffset } = await loadPage(next, signal)
         if (signal.aborted) return
         for (const post of items) byId.set(post.id, post)
         next = items.length === limit ? pageOffset + items.length : null
@@ -61,7 +68,7 @@ export function usePostPages(token: string, { refreshOnReturn = false, pinFirst 
       refresh?.abort()
       if (refreshOnReturn) document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [token, offset, attempt, refreshOnReturn, pinFirst, archive])
+  }, [token, offset, attempt, refreshOnReturn, pinFirst, archive, archiveMonth, memoriesDay, favorites])
 
   function showMore() {
     if (status !== 'ready' || nextOffset === null) return

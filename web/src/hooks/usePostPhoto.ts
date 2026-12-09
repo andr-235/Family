@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { getPostPhoto } from '../api/posts'
+import { getPostPhoto, getPostPhotoDisplay, getPostPhotoPreview } from '../api/posts'
 
-export function usePostPhoto<T extends HTMLElement = HTMLDivElement>(token: string, postId: string, photoId: string) {
+export function usePostPhoto<T extends HTMLElement = HTMLDivElement>(
+  token: string, postId: string, photoId: string, variant: 'original' | 'preview' | 'display' = 'original',
+) {
   const frame = useRef<T>(null)
   const [photo, setPhoto] = useState<{ url: string; extension: string } | { failed: true } | null>(null)
 
@@ -13,7 +15,9 @@ export function usePostPhoto<T extends HTMLElement = HTMLDivElement>(token: stri
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting || controller.signal.aborted) return
       observer.disconnect()
-      void getPostPhoto(token, postId, photoId, controller.signal).then(async (blob) => {
+      const requestPhoto = variant === 'preview' ? getPostPhotoPreview
+        : variant === 'display' ? getPostPhotoDisplay : getPostPhoto
+      void requestPhoto(token, postId, photoId, controller.signal).then(async (blob) => {
         if (controller.signal.aborted) return
         url = URL.createObjectURL(blob)
         const image = new Image()
@@ -32,7 +36,7 @@ export function usePostPhoto<T extends HTMLElement = HTMLDivElement>(token: stri
       controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [token, postId, photoId])
+  }, [token, postId, photoId, variant])
 
   return { frame, photo }
 }

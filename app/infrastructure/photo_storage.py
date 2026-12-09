@@ -9,9 +9,20 @@ from uuid import UUID, uuid4
 
 from loguru import logger
 from PIL import Image
+from pillow_heif import register_heif_opener
 
 MAX_PHOTO_BYTES = 20_000_000
-IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+MAX_PHOTO_PIXELS = 50_000_000
+IMAGE_TYPES = {
+    "JPEG": "image/jpeg",
+    "PNG": "image/png",
+    "WEBP": "image/webp",
+    "HEIF": "image/heif",
+}
+
+register_heif_opener(
+    thumbnails=False, depth_images=False, aux_images=False, decode_threads=1
+)
 
 
 class PhotoTooLargeError(Exception):
@@ -54,11 +65,15 @@ class PhotoStorage:
         file.seek(0)
         try:
             with Image.open(file, formats=list(IMAGE_TYPES)) as image:
-                if image.width * image.height > 50_000_000 or getattr(
+                if image.width * image.height > MAX_PHOTO_PIXELS or getattr(
                     image, "is_animated", False
                 ):
                     raise InvalidPhotoError
-                format_name = image.format
+                content_type = IMAGE_TYPES.get(image.format or "")
+                if image.format == "HEIF":
+                    content_type = getattr(image, "custom_mimetype", None)
+                    if content_type not in {"image/heic", "image/heif"}:
+                        raise InvalidPhotoError
                 image.verify()
             with Image.open(file, formats=list(IMAGE_TYPES)) as image:
                 image.load()
@@ -70,7 +85,7 @@ class PhotoStorage:
             Image.DecompressionBombError,
         ):
             raise InvalidPhotoError from None
-        if format_name not in IMAGE_TYPES:
+        if content_type is None:
             raise InvalidPhotoError
 
         key = uuid4()
@@ -85,7 +100,7 @@ class PhotoStorage:
         except OSError:
             self.remove([key])
             raise
-        return StoredPhoto(key, IMAGE_TYPES[format_name], size, digest)
+        return StoredPhoto(key, content_type, size, digest)
 
     def fingerprints(self, photos: dict[UUID, UUID]) -> dict[UUID, str]:
         result = {}

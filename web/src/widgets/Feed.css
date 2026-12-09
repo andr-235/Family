@@ -28,3 +28,11 @@
 
 .feed-state:not(:empty) { margin-top: 24px; text-align: center; }
 .feed-state p { margin: 0 0 12px; }
+
+.feed-labels:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.feed-album {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 6px;
+  max-width: 100%; color: #d3b9eb; background: transparent; border: 0; overflow-wrap: anywhere;
+}
+.feed-album:is(:hover, :focus-visible) { color: var(--ink); }
+.feed-album svg { flex: none; }

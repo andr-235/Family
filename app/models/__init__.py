@@ -4,6 +4,7 @@ from app.models.base import Base
 from app.models.invitation import Invitation
 from app.models.post import Post
 from app.models.post_comment import PostComment
+from app.models.post_favorite import PostFavorite
 from app.models.post_photo import PostPhoto
 from app.models.session import LoginSession
 
@@ -16,5 +17,6 @@ __all__ = [
     "LoginSession",
     "Post",
     "PostComment",
+    "PostFavorite",
     "PostPhoto",
 ]

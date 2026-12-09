@@ -49,3 +49,32 @@ export async function setPostAlbum(token: string, postId: string, albumId: strin
     headers: bearerHeaders(token), signal,
   })
 }
+
+export type AlbumCandidate = {
+  id: string
+  text: string | null
+  created_at: string
+  album: Album | null
+  cover: {post_id: string; photo_id: string} | null
+}
+
+export async function getAlbumCandidates(token: string, albumId: string, offset: number, signal: AbortSignal) {
+  const { data } = await api.get<{ items: AlbumCandidate[]; offset: number; limit: number }>(
+    `/albums/${encodeURIComponent(albumId)}/candidates`, {
+      headers: bearerHeaders(token), params: { offset }, signal,
+    },
+  )
+  return data
+}
+
+export async function addAlbumPosts(token: string, albumId: string, postIds: string[], signal: AbortSignal) {
+  await api.post(`/albums/${encodeURIComponent(albumId)}/posts`, { post_ids: postIds }, {
+    headers: bearerHeaders(token), signal,
+  })
+}
+
+export async function setAlbumCover(token: string, albumId: string, photoId: string | null, signal: AbortSignal) {
+  await api.put(`/albums/${encodeURIComponent(albumId)}/cover`, { photo_id: photoId }, {
+    headers: bearerHeaders(token), signal,
+  })
+}

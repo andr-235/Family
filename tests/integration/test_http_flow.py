@@ -558,13 +558,58 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             self.assertEqual(status, 201)
             assert isinstance(post, dict)
             posts.append(post)
-            await self._status(
-                204,
-                "PUT",
-                f"{POSTS}/{post['id']}/album",
-                bearer=owner,
-                payload={"album_id": album_id},
-            )
+        post_ids = [post["id"] for post in posts]
+        status, _, foreign = await request(
+            app,
+            "POST",
+            POSTS,
+            bearer=member,
+            form=[("text", "Foreign album candidate")],
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(foreign, dict)
+        await self._status(
+            403,
+            "POST",
+            f"{album_url}/posts",
+            bearer=owner,
+            payload={"post_ids": [post_ids[0], foreign["id"]]},
+        )
+        status, _, empty = await request(
+            app, "GET", f"{album_url}/posts", bearer=member
+        )
+        self.assertEqual(
+            (status, empty), (200, {"items": [], "limit": 20, "offset": 0})
+        )
+
+        await self._status(
+            204,
+            "POST",
+            f"{album_url}/posts",
+            bearer=owner,
+            payload={"post_ids": post_ids},
+        )
+        status, _, candidates = await request(
+            app, "GET", f"{album_url}/candidates", bearer=owner
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(candidates, dict)
+        assigned = {
+            item["id"]: item["album"]["id"]
+            for item in candidates["items"]
+            if item["album"] is not None
+        }
+        self.assertEqual(
+            {key: assigned[key] for key in post_ids}, dict.fromkeys(post_ids, album_id)
+        )
+        self.assertNotIn(foreign["id"], [item["id"] for item in candidates["items"]])
+        status, _, page = await request(app, "GET", POSTS, bearer=member)
+        self.assertEqual(status, 200)
+        assert isinstance(page, dict)
+        self.assertEqual(
+            {key: page["albums_by_post"][key]["id"] for key in post_ids},
+            dict.fromkeys(post_ids, album_id),
+        )
 
         async def album_for(token: str) -> dict:
             status, _, data = await request(app, "GET", albums, bearer=token)
@@ -581,7 +626,44 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
                 "photo_id": first_photo["id"],
             },
         )
+        cover_path = f"{album_url}/cover"
+        second_photo = newer["photos"][1]
+        await self._status(
+            401, "PUT", cover_path, payload={"photo_id": second_photo["id"]}
+        )
+        await self._status(
+            204,
+            "PUT",
+            cover_path,
+            bearer=member,
+            payload={"photo_id": second_photo["id"]},
+        )
+        self.assertEqual(
+            (await album_for(owner))["cover"],
+            {"post_id": newer["id"], "photo_id": second_photo["id"]},
+        )
+        await self._status(
+            204, "PUT", cover_path, bearer=owner, payload={"photo_id": None}
+        )
+        self.assertEqual(
+            (await album_for(member))["cover"],
+            {"post_id": newer["id"], "photo_id": first_photo["id"]},
+        )
+        await self._status(
+            204,
+            "PUT",
+            cover_path,
+            bearer=member,
+            payload={"photo_id": second_photo["id"]},
+        )
         await self._status(204, "DELETE", f"{POSTS}/{newer['id']}", bearer=owner)
+        await self._status(
+            404,
+            "PUT",
+            cover_path,
+            bearer=member,
+            payload={"photo_id": second_photo["id"]},
+        )
         self.assertEqual(
             (await album_for(owner))["cover"],
             {
@@ -649,6 +731,15 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
                 select(PostPhoto.sha256).where(PostPhoto.id == UUID(earlier["id"]))
             )
         self.assertEqual(persisted, page["items"][1]["photos"][0]["sha256"])
+        status, _, month = await request(
+            app, "GET", f"{POSTS}?archive=true&archive_month=2019-10", bearer=member
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(month, dict)
+        self.assertEqual([post["id"] for post in month["items"]], [dated[1]["id"]])
+        await self._status(
+            422, "GET", f"{POSTS}?archive=true&archive_month=2019-13", bearer=member
+        )
         status, _, feed = await request(app, "GET", f"{POSTS}?limit=2", bearer=owner)
         self.assertEqual(status, 200)
         assert isinstance(feed, dict)

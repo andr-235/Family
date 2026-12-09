@@ -12,12 +12,14 @@ from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
 from app.repositories.albums import AlbumsRepository
 from app.repositories.comments import CommentsRepository
+from app.repositories.favorites import FavoritesRepository
 from app.repositories.invitations import InvitationsRepository
 from app.repositories.posts import PostsRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.albums import AlbumsService
 from app.services.auth import AuthService
 from app.services.comments import CommentsService
+from app.services.favorites import FavoritesService
 from app.services.invitations import InvitationsService
 from app.services.posts import PostsService
 
@@ -107,6 +109,13 @@ async def get_albums_service(session: DbSessionDep) -> AlbumsService:
 
 
 AlbumsServiceDep = Annotated[AlbumsService, Depends(get_albums_service)]
+
+
+async def get_favorites_service(session: DbSessionDep) -> FavoritesService:
+    return FavoritesService(FavoritesRepository(session), session.begin)
+
+
+FavoritesServiceDep = Annotated[FavoritesService, Depends(get_favorites_service)]
 
 
 async def get_comments_service(session: DbSessionDep) -> CommentsService:

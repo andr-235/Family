@@ -4,7 +4,13 @@ from zipfile import ZIP_STORED, ZipFile
 
 from app.infrastructure.photo_storage import MAX_PHOTO_BYTES
 
-_extensions = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+_extensions = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/heif": "heif",
+    "image/heic": "heic",
+}
 
 
 def write_photo_zip(output: BinaryIO, photos: list[tuple[Path, str, int]]) -> int:

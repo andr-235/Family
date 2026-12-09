@@ -30,6 +30,14 @@ class PostRestoreExpiredError(Exception):
     pass
 
 
+class AlbumAssignmentConflictError(Exception):
+    pass
+
+
+class AlbumCoverUnavailableError(Exception):
+    pass
+
+
 class AlbumNotFoundError(Exception):
     pass
 
