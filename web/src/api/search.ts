@@ -1,4 +1,4 @@
-import { api, bearerHeaders } from './client'
+import { api, authenticated } from './client'
 import type { OffsetPage } from './pagination'
 
 export type SearchFilters = { q: string; date_from: string; date_to: string; album_id: string }
@@ -12,8 +12,8 @@ export async function searchPosts(token: string, filters: SearchFilters, offset:
     album_id: filters.album_id || undefined,
     offset: offset ?? undefined,
   }
-  const { data } = await api.get<OffsetPage<SearchItem>>('/search/posts', {
-    headers: bearerHeaders(token), params, signal,
+  const { data } = await api.get<OffsetPage<SearchItem>>('/posts/search', {
+    ...authenticated(token, signal), params,
   })
   return data
 }

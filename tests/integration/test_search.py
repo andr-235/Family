@@ -1,6 +1,7 @@
 import os
 from datetime import UTC, date, datetime, timedelta, timezone
 from unittest import IsolatedAsyncioTestCase, skipUnless
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 from sqlalchemy import insert, select, text
@@ -9,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import open_db_engine
 from app.models.account import Account
-from app.models.album import Album, AlbumPost
+from app.models.album import Album, AlbumMembership
 from app.models.post import Post
-from app.repositories.search import SearchRepository
-from app.schemas.search import SearchQuery
-from app.services.search import SearchService
+from app.repositories.posts import PostsRepository
+from app.schemas.posts import SearchQuery
+from app.services.posts import PostsService
 
 
 @skipUnless(
@@ -99,18 +100,24 @@ class SearchIntegrationTest(IsolatedAsyncioTestCase):
             ],
         )
         await session.execute(
-            insert(AlbumPost),
+            insert(AlbumMembership),
             [
                 {"album_id": album, "post_id": post}
                 for post in (older, boundary, hidden, wildcard, short_match)
             ],
         )
 
-        search = SearchService(SearchRepository(session))
+        search = PostsService(
+            PostsRepository(session), session.begin, Mock(), Mock(), Mock(), Mock()
+        )
         filters = SearchQuery(q="городе 10%_ ёлка", album_id=album, limit=1)
         first = await search.search(filters)
         self.assertEqual([item.id for item in first.items], [boundary])
-        self.assertEqual(first.items[0].text, "А" * 400)
+        excerpt = first.items[0].text
+        assert excerpt is not None
+        self.assertIn("ЁЛКА 10%_", excerpt)
+        self.assertTrue(excerpt.startswith("…"))
+        self.assertLessEqual(len(excerpt), 150)
         self.assertTrue(first.has_more)
         second = await search.search(filters.model_copy(update={"offset": 1}))
         self.assertEqual([item.id for item in second.items], [short_match])

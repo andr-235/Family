@@ -1,9 +1,10 @@
 from asyncio import to_thread
 from secrets import token_urlsafe
 
-from loguru import logger
 from pwdlib import PasswordHash
 from pwdlib.exceptions import HashVerificationError, UnknownHashError
+
+from app.core.logger import logger
 
 _hasher = PasswordHash.recommended()
 _dummy_hash = _hasher.hash(token_urlsafe(32))

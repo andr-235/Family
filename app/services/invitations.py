@@ -10,7 +10,11 @@ from app.models.account import Account
 from app.models.invitation import Invitation
 from app.repositories.accounts import AccountsRepository
 from app.repositories.invitations import InvitationsRepository
-from app.services.errors import InvalidInvitationError, InvitationConflictError
+from app.services.errors import (
+    InvalidInvitationError,
+    InvitationConflictError,
+    InvitationSlotTakenError,
+)
 
 
 class InvitationsService:
@@ -19,15 +23,18 @@ class InvitationsService:
         accounts: AccountsRepository,
         invitations: InvitationsRepository,
         begin: Callable[[], AbstractAsyncContextManager[object]],
+        *,
+        public_origin: str,
     ) -> None:
         self._accounts = accounts
         self._invitations = invitations
         self._begin = begin
+        self._public_origin = public_origin
 
     async def issue(self, owner_id: UUID) -> tuple[str, datetime]:
         async with self._begin():
             if await self._accounts.has_member():
-                raise InvitationConflictError
+                raise InvitationSlotTakenError
 
             token = generate_token()
             now = datetime.now(UTC)
@@ -40,7 +47,7 @@ class InvitationsService:
                     expires_at=expires_at,
                 )
             )
-        return token, expires_at
+        return f"{self._public_origin}/invite#token={token}", expires_at
 
     async def accept(self, token: str, login: str, password: str) -> Account:
         async with self._begin():

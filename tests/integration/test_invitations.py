@@ -2,6 +2,7 @@ import asyncio
 import os
 from datetime import UTC, datetime, timedelta
 from unittest import IsolatedAsyncioTestCase, skipUnless
+from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,13 +16,23 @@ from app.repositories.accounts import AccountsRepository
 from app.repositories.invitations import InvitationsRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.auth import AuthService
-from app.services.errors import InvalidInvitationError, InvitationConflictError
+from app.services.errors import (
+    InvalidCredentialsError,
+    InvalidInvitationError,
+    InvalidSessionError,
+    InvitationConflictError,
+    InvitationSlotTakenError,
+    WrongCurrentPasswordError,
+)
 from app.services.invitations import InvitationsService
 
 
 def invitations_service(session: AsyncSession) -> InvitationsService:
     return InvitationsService(
-        AccountsRepository(session), InvitationsRepository(session), session.begin
+        AccountsRepository(session),
+        InvitationsRepository(session),
+        session.begin,
+        public_origin="https://family.example",
     )
 
 
@@ -48,16 +59,19 @@ class InvitationsIntegrationTest(IsolatedAsyncioTestCase):
                     begin=session.begin,
                     session_ttl=timedelta(hours=1),
                 )
-                self.assertIsNone(await auth.login("owner", "wrong"))
-                self.assertIsNone(await auth.login("missing", password))
+                with self.assertRaises(InvalidCredentialsError):
+                    await auth.login("owner", "wrong")
+                with self.assertRaises(InvalidCredentialsError):
+                    await auth.login("missing", password)
                 result = await auth.login(" OWNER ", password)
                 second = await auth.login("owner", password)
                 assert result is not None and second is not None
                 account = await auth.current_account(result[0])
                 assert account is not None
                 self.assertEqual(account.id, owner)
-                self.assertTrue(await auth.logout(result[0]))
-                self.assertFalse(await auth.logout(result[0]))
+                await auth.logout(result[0])
+                with self.assertRaises(InvalidSessionError):
+                    await auth.logout(result[0])
                 self.assertIsNone(await auth.current_account(result[0]))
                 self.assertIsNotNone(await auth.current_account(second[0]))
 
@@ -67,30 +81,27 @@ class InvitationsIntegrationTest(IsolatedAsyncioTestCase):
                 third_token = third[0]
                 initial = await auth.active_sessions(current_token)
                 assert initial is not None
-                self.assertEqual(len(initial[1]), 2)
-                self.assertTrue(await auth.revoke_other_sessions(current_token))
+                self.assertEqual(len(initial), 2)
+                await auth.revoke_other_sessions(current_token)
                 self.assertIsNone(await auth.current_account(third_token))
                 self.assertIsNotNone(await auth.current_account(current_token))
 
                 other_device = await auth.login("owner", password)
                 assert other_device is not None
                 new_password = "disposable-ci-updated-password"
-                self.assertEqual(
-                    await auth.change_password(current_token, "wrong", new_password),
-                    "wrong_password",
-                )
+                with self.assertRaises(WrongCurrentPasswordError):
+                    await auth.change_password(current_token, "wrong", new_password)
                 self.assertIsNotNone(await auth.current_account(other_device[0]))
-                self.assertEqual(
-                    await auth.change_password(current_token, password, new_password),
-                    "changed",
-                )
+                await auth.change_password(current_token, password, new_password)
                 self.assertIsNone(await auth.current_account(other_device[0]))
                 self.assertIsNotNone(await auth.current_account(current_token))
-                self.assertIsNone(await auth.login("owner", password))
+                with self.assertRaises(InvalidCredentialsError):
+                    await auth.login("owner", password)
                 self.assertIsNotNone(await auth.login("owner", new_password))
 
                 service = invitations_service(session)
-                expired, _ = await service.issue(owner)
+                expired_url, _ = await service.issue(owner)
+                expired = parse_qs(urlsplit(expired_url).fragment)["token"][0]
                 now = datetime.now(UTC)
                 async with session.begin():
                     invitation = await session.scalar(
@@ -104,8 +115,10 @@ class InvitationsIntegrationTest(IsolatedAsyncioTestCase):
                 with self.assertRaises(InvalidInvitationError):
                     await service.accept(expired, "candidate", password)
 
-                token, _ = await service.issue(owner)
-                other_token, _ = await service.issue(owner)
+                token_url, _ = await service.issue(owner)
+                token = parse_qs(urlsplit(token_url).fragment)["token"][0]
+                other_token_url, _ = await service.issue(owner)
+                other_token = parse_qs(urlsplit(other_token_url).fragment)["token"][0]
                 with self.assertRaises(InvitationConflictError):
                     await service.accept(token, "owner", password)
 
@@ -126,7 +139,7 @@ class InvitationsIntegrationTest(IsolatedAsyncioTestCase):
 
             async with factory() as session:
                 service = invitations_service(session)
-                with self.assertRaises(InvitationConflictError):
+                with self.assertRaises(InvitationSlotTakenError):
                     await service.issue(owner)
                 with self.assertRaises(InvitationConflictError):
                     await service.accept(other_token, "third", password)

@@ -1,4 +1,5 @@
 from io import BytesIO
+from uuid import UUID
 
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
@@ -50,7 +51,9 @@ async def request(
         )
 
     content = response.content or None
-    if response.headers.get("content-type", "").startswith("application/json"):
+    if response.status_code != 204 and response.headers.get(
+        "content-type", ""
+    ).startswith("application/json"):
         content = response.json()
     return response.status_code, dict(response.headers.raw), content
 
@@ -60,3 +63,18 @@ def png(color: str = "red") -> bytes:
     with Image.new("RGB", (4, 4), color) as image:
         image.save(data, format="PNG")
     return data.getvalue()
+
+
+def post_photos(post):
+    return [entry["photo"] for entry in post["attachments"] if entry["type"] == "photo"]
+
+
+def post_video(post):
+    return next(
+        (entry["video"] for entry in post["attachments"] if entry["type"] == "video"),
+        None,
+    )
+
+
+def photo_refs(*ids: str | UUID) -> list[dict[str, str]]:
+    return [{"type": "photo", "id": str(photo_id)} for photo_id in ids]

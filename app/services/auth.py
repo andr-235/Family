@@ -1,17 +1,31 @@
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 from uuid import UUID
 
-from loguru import logger
-
+from app.core.logger import logger
 from app.core.utils.credentials import normalize_login
 from app.core.utils.passwords import hash_password
 from app.core.utils.tokens import generate_token, hash_token
+from app.infrastructure.login_limiter import LoginLimiter
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
-from app.repositories.sessions import ActiveSession, SessionsRepository
+from app.repositories.sessions import SessionsRepository
+from app.services.errors import (
+    InvalidCredentialsError,
+    InvalidSessionError,
+    LoginRateLimitError,
+    WrongCurrentPasswordError,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AccountSession:
+    id: UUID
+    created_at: datetime
+    expires_at: datetime
+    current: bool
 
 
 class AuthService:
@@ -23,6 +37,7 @@ class AuthService:
         verify_password: Callable[[str, str | None], Awaitable[bool]],
         begin: Callable[[], AbstractAsyncContextManager[object]],
         session_ttl: timedelta,
+        limiter: LoginLimiter | None = None,
     ) -> None:
         if session_ttl <= timedelta(0):
             raise ValueError("Session TTL must be positive")
@@ -32,8 +47,27 @@ class AuthService:
         self.verify_password = verify_password
         self.begin = begin
         self.session_ttl = session_ttl
+        self._limiter = limiter
 
-    async def login(self, login: str, password: str) -> tuple[str, datetime] | None:
+    async def login(self, login: str, password: str) -> tuple[str, datetime]:
+        limiter = self._limiter
+        if limiter is not None:
+            retry_after = await limiter.retry_after(login)
+            if retry_after is not None:
+                raise LoginRateLimitError(retry_after)
+
+        result = await self._create_session(login, password)
+        if result is None:
+            if limiter is not None:
+                await limiter.record_failure(login)
+            raise InvalidCredentialsError
+        if limiter is not None:
+            await limiter.reset(login)
+        return result
+
+    async def _create_session(
+        self, login: str, password: str
+    ) -> tuple[str, datetime] | None:
         async with self.begin():
             # Serialize password verification with password changes and revocation.
             account = await self._accounts.get_by_login(
@@ -61,42 +95,41 @@ class AuthService:
                 hash_token(token), datetime.now(UTC)
             )
 
-    async def active_sessions(
-        self, token: str
-    ) -> tuple[UUID, list[ActiveSession]] | None:
+    async def active_sessions(self, token: str) -> list[AccountSession]:
         async with self.begin():
             now = datetime.now(UTC)
             active = await self._sessions.active_ids(hash_token(token), now)
             if active is None:
-                return None
+                raise InvalidSessionError
             current_id, account_id = active
             sessions = await self._sessions.list_active(account_id, now)
             if not any(session_id == current_id for session_id, _, _ in sessions):
-                return None
-            return current_id, sessions
+                raise InvalidSessionError
+            return [
+                AccountSession(session_id, created, expires, session_id == current_id)
+                for session_id, created, expires in sessions
+            ]
 
     async def change_password(
         self, token: str, current_password: str, new_password: str
-    ) -> Literal["changed", "wrong_password", "invalid_session"]:
+    ) -> None:
         async with self.begin():
             active = await self._lock_session_account(hash_token(token))
             if active is None:
-                return "invalid_session"
+                raise InvalidSessionError
             current_id, account = active
             if not await self.verify_password(current_password, account.password_hash):
-                return "wrong_password"
+                raise WrongCurrentPasswordError
             account.password_hash = await hash_password(new_password)
             await self._sessions.delete_others(account.id, current_id)
-        return "changed"
 
-    async def revoke_other_sessions(self, token: str) -> bool:
+    async def revoke_other_sessions(self, token: str) -> None:
         async with self.begin():
             active = await self._lock_session_account(hash_token(token))
             if active is None:
-                return False
+                raise InvalidSessionError
             current_id, account = active
             await self._sessions.delete_others(account.id, current_id)
-        return True
 
     async def _lock_session_account(
         self, token_hash: str
@@ -115,7 +148,7 @@ class AuthService:
             return None
         return current_id, account
 
-    async def logout(self, token: str) -> bool:
+    async def logout(self, token: str) -> None:
         token_hash = hash_token(token)
         async with self.begin():
             account_id = await self._sessions.delete_active(
@@ -123,6 +156,5 @@ class AuthService:
             )
 
         if account_id is None:
-            return False
+            raise InvalidSessionError
         logger.info("Session revoked | account_id={}", account_id)
-        return True

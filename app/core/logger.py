@@ -1,6 +1,6 @@
 import sys
 
-from loguru import logger
+from loguru import logger as logger
 
 from app.core.config import LoggingSettings
 

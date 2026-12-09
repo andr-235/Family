@@ -18,7 +18,7 @@ class Album(Base):
     )
 
 
-class AlbumPost(Base):
+class AlbumMembership(Base):
     __tablename__ = "album_posts"
 
     post_id: Mapped[UUID] = mapped_column(

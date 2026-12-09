@@ -11,6 +11,8 @@ const invitationExpires = new Date(Date.now() + 3_600_000).toISOString()
 
 async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean) {
   let storageRequests = 0
+  let avatarRequests = 0
+  let displayName = names[role]
   let releaseProfiles: () => void = () => {}
   const allowProfiles = new Promise<void>((resolve) => { releaseProfiles = resolve })
   await page.setViewportSize({ width: 320, height: 720 })
@@ -36,16 +38,21 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
       await allowProfiles
       const roles = joined ? (['owner', 'member'] as const) : (['owner'] as const)
       return route.fulfill({ json: roles.map((item) => ({
-        id: id[item], display_name: names[item], avatar_revision: id[item],
+        id: id[item], display_name: item === role ? displayName : names[item], avatar_revision: id[item],
       })) })
     }
+    if (path === '/api/v1/me/profile' && route.request().method() === 'PATCH') {
+      displayName = route.request().postDataJSON().display_name
+      return route.fulfill({ status: 204 })
+    }
     if (path.startsWith('/api/v1/profiles/') && path.includes('/avatar/')) {
+      avatarRequests++
       return route.fulfill({ contentType: 'image/jpeg', body: jpeg })
     }
     if (path === '/api/v1/posts') {
       return route.fulfill({ json: { items: [], limit: 20, next_cursor: null } })
     }
-    if (path === '/api/v1/storage/usage') {
+    if (path === '/api/v1/me/storage/usage') {
       storageRequests++
       return route.fulfill({ json: {
         total_bytes: 175 * 1024 ** 2, photos_bytes: 175 * 1024 ** 2,
@@ -64,7 +71,7 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
   await page.getByLabel('Пароль', { exact: true }).fill('fixture-only-password')
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
   await page.getByRole('button', { name: 'Профиль', exact: true }).click()
-  return { releaseProfiles, requestCount: () => storageRequests }
+  return { releaseProfiles, requestCount: () => storageRequests, avatarCount: () => avatarRequests }
 }
 
 test('profile waits for member status and shows a compact invitation to its owner', async ({ page }) => {
@@ -106,3 +113,24 @@ for (const role of ['owner', 'member'] as const) {
       .toHaveCount(role === 'owner' ? 1 : 0)
   })
 }
+
+test('changing the display name keeps the same loaded avatars', async ({ page }) => {
+  const { releaseProfiles, avatarCount } = await openProfile(page, 'owner', true)
+  releaseProfiles()
+  const mine = page.getByRole('region', { name: 'Аккаунт', exact: true })
+  const partner = page.getByRole('region', { name: 'Семья', exact: true })
+  await expect(mine.locator('img')).toHaveJSProperty('naturalWidth', 4)
+  const ownerAvatar = await mine.locator('img').getAttribute('src')
+  const memberAvatar = await partner.locator('img').getAttribute('src')
+  expect(avatarCount()).toBe(2)
+
+  await page.getByRole('button', { name: 'Редактировать', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Редактировать профиль' })
+  await dialog.getByLabel('Имя для семьи').fill('Новое имя')
+  await dialog.getByRole('button', { name: 'Сохранить имя' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(mine.getByRole('heading', { name: 'Новое имя' })).toBeVisible()
+  await expect(mine.locator('img')).toHaveAttribute('src', ownerAvatar!)
+  await expect(partner.locator('img')).toHaveAttribute('src', memberAvatar!)
+  expect(avatarCount()).toBe(2)
+})

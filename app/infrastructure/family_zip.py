@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import BinaryIO
 from zipfile import ZIP_STORED, ZipFile
 
-from app.infrastructure.photo_zip import copy_original
+from app.infrastructure.zip_io import copy_original
 
 
 @dataclass(frozen=True)

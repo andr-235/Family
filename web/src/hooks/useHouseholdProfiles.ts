@@ -2,6 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { getAvatar, listHouseholdProfiles } from '../api/profiles'
 import type { HouseholdProfile } from '../api/profiles'
 
+type AvatarTarget = { id: string; revision: string }
+type Household = { profiles: HouseholdProfile[]; avatarTargets: AvatarTarget[] }
+
 export const HouseholdProfilesContext = createContext<ReturnType<typeof useHouseholdProfilesState> | null>(null)
 
 export function useHouseholdProfiles() {
@@ -9,7 +12,7 @@ export function useHouseholdProfiles() {
 }
 
 export function useHouseholdProfilesState(token: string) {
-  const [profiles, setProfiles] = useState<HouseholdProfile[]>([])
+  const [{ profiles, avatarTargets }, setHousehold] = useState<Household>({ profiles: [], avatarTargets: [] })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [avatars, setAvatars] = useState<Record<string, string>>({})
   const pending = useRef<AbortController | null>(null)
@@ -22,10 +25,21 @@ export function useHouseholdProfilesState(token: string) {
     try {
       const next = await listHouseholdProfiles(token, controller.signal)
       if (!controller.signal.aborted) {
-        setProfiles((current) => current.length === next.length && current.every((item, index) =>
-          item.id === next[index].id && item.display_name === next[index].display_name
-          && item.avatar_revision === next[index].avatar_revision
-        ) ? current : next)
+        setHousehold((current) => {
+          const targets = next.flatMap(({ id, avatar_revision }) =>
+            avatar_revision ? [{ id, revision: avatar_revision }] : [])
+          const unchangedAvatars = current.avatarTargets.length === targets.length
+            && current.avatarTargets.every(({ id, revision }, index) =>
+              id === targets[index].id && revision === targets[index].revision)
+          const unchangedProfiles = unchangedAvatars && current.profiles.length === next.length
+            && current.profiles.every((item, index) =>
+              item.id === next[index].id && item.display_name === next[index].display_name
+              && item.avatar_revision === next[index].avatar_revision)
+          return unchangedProfiles ? current : {
+            profiles: next,
+            avatarTargets: unchangedAvatars ? current.avatarTargets : targets,
+          }
+        })
         setStatus('ready')
       }
     } catch {
@@ -49,14 +63,13 @@ export function useHouseholdProfilesState(token: string) {
   useEffect(() => {
     const controller = new AbortController()
     const urls: string[] = []
-    const downloads = profiles.flatMap(({ id, avatar_revision: revision }) => revision
-      ? [getAvatar(token, id, revision, controller.signal).then((image) => {
+    const downloads = avatarTargets.map(({ id, revision }) =>
+      getAvatar(token, id, revision, controller.signal).then((image) => {
         if (controller.signal.aborted) return []
         const url = URL.createObjectURL(image)
         urls.push(url)
         return [[revision, url]]
-      }).catch(() => [])]
-      : [])
+      }).catch(() => []))
     void Promise.all(downloads).then((images) => {
       if (!controller.signal.aborted) setAvatars(Object.fromEntries(images.flat()))
     })
@@ -64,7 +77,7 @@ export function useHouseholdProfilesState(token: string) {
       controller.abort()
       urls.forEach((url) => URL.revokeObjectURL(url))
     }
-  }, [profiles, token])
+  }, [avatarTargets, token])
 
   return {
     profiles,

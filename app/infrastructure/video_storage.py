@@ -3,12 +3,12 @@ from dataclasses import dataclass
 from math import ceil, isfinite
 from os import SEEK_END
 from pathlib import Path
-from shutil import copyfileobj
 from subprocess import DEVNULL, PIPE, TimeoutExpired, run
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from app.infrastructure.photo_storage import PhotoStorage
+from app.core.logger import logger
+from app.infrastructure.media_storage import MediaStorage
 
 MAX_VIDEO_BYTES = 20_000_000
 MAX_VIDEO_DURATION_MS = 30_000
@@ -29,6 +29,10 @@ class InvalidVideoError(Exception):
     pass
 
 
+class VideoProbeUnavailableError(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class StoredVideo:
     key: UUID
@@ -37,7 +41,7 @@ class StoredVideo:
     duration_ms: int
 
 
-def save_video(storage: PhotoStorage, file: BinaryIO) -> StoredVideo:
+def save_video(storage: MediaStorage, file: BinaryIO) -> StoredVideo:
     size = file.seek(0, SEEK_END)
     if size > MAX_VIDEO_BYTES:
         raise VideoTooLargeError
@@ -45,13 +49,9 @@ def save_video(storage: PhotoStorage, file: BinaryIO) -> StoredVideo:
     content_type = _video_type(file.read(4096))
     file.seek(0)
     key = uuid4()
-    storage.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = storage.path(key)
-    target = path.open("xb")
+    storage.save(key, file)
     try:
-        with target:
-            copyfileobj(file, target)
-        duration_ms = _probe(path, content_type)
+        duration_ms = _probe(storage.path(key), content_type)
     except Exception:
         storage.remove([key])
         raise
@@ -104,6 +104,7 @@ def _probe(path: Path, content_type: str) -> int:
     mp4 = content_type == "video/mp4"
     demuxer = "mov" if mp4 else "matroska,webm"
     formats = ["-enable_drefs", "0"] if mp4 else []
+    video_path = str(path.resolve())
     try:
         probe = run(
             [
@@ -123,7 +124,7 @@ def _probe(path: Path, content_type: str) -> int:
                 ":stream_disposition=attached_pic",
                 "-of",
                 "json",
-                str(path.resolve()),
+                video_path,
             ],
             stdin=DEVNULL,
             stdout=PIPE,
@@ -131,6 +132,13 @@ def _probe(path: Path, content_type: str) -> int:
             timeout=10,
             check=False,
         )
+    except OSError:
+        logger.error("FFprobe could not start; video validation is unavailable")
+        raise VideoProbeUnavailableError from None
+    except TimeoutExpired:
+        raise InvalidVideoError from None
+
+    try:
         if probe.returncode:
             raise InvalidVideoError
         data = json.loads(probe.stdout)
@@ -163,5 +171,5 @@ def _probe(path: Path, content_type: str) -> int:
         if duration > MAX_VIDEO_DURATION_MS / 1000:
             raise VideoTooLongError
         return ceil(duration * 1000)
-    except (TimeoutExpired, TypeError, ValueError, KeyError) as exc:
+    except (TypeError, ValueError, KeyError) as exc:
         raise InvalidVideoError from exc

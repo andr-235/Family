@@ -1,6 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { createAlbum, deleteAlbum, getAlbumPosts, listAlbums, renameAlbum } from '../api/albums'
+import { createAlbum, deleteAlbum, getAlbumPosts, listAlbums, updateAlbum } from '../api/albums'
 import type { Album } from '../api/albums'
 
 export function useAlbums(token: string) {
@@ -53,7 +54,7 @@ export function useAlbums(token: string) {
 
   function rename(albumId: string, title: string) {
     return mutate(async (signal) => {
-      const album = await renameAlbum(token, albumId, title, signal)
+      const album = await updateAlbum(token, albumId, { name: title }, signal)
       if (!signal.aborted) setResult((current) => Array.isArray(current)
         ? current.map((item) => item.id === albumId ? { ...item, name: album.name } : item)
         : current)
@@ -74,29 +75,23 @@ export function useAlbums(token: string) {
 
 export function useAlbumPosts(token: string, albumId: string) {
   const [offset, setOffset] = useState<number | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const [page, setPage] = useState<Awaited<ReturnType<typeof getAlbumPosts>> | 'error' | null>(null)
+  const query = useQuery({
+    queryKey: ['album-posts', albumId, offset],
+    queryFn: ({ signal }) => getAlbumPosts(token, albumId, offset, signal),
+    gcTime: 0,
+    retry: false,
+    networkMode: 'always',
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  })
+  const page = query.isError && !query.isFetching ? 'error' as const : query.data ?? null
 
-  useEffect(() => {
-    const controller = new AbortController()
-    void getAlbumPosts(token, albumId, offset, controller.signal).then((data) => {
-      if (!controller.signal.aborted) setPage(data)
-    }).catch(() => {
-      if (!controller.signal.aborted) setPage('error')
-    })
-    return () => controller.abort()
-  }, [token, albumId, offset, attempt])
-
-  function show(next: number) {
-    setPage(null)
+  function goTo(next: number | null) {
+    if (typeof next !== 'number' || next === offset) return false
     setOffset(next)
-    window.scrollTo(0, 0)
+    return true
   }
 
-  return {
-    page,
-    previous: () => { if (page && page !== 'error' && typeof page.previous_offset === 'number') show(page.previous_offset) },
-    next: () => { if (page && page !== 'error' && typeof page.next_offset === 'number') show(page.next_offset) },
-    retry: () => { setPage(null); setAttempt(attempt + 1) },
-  }
+  const refresh = () => void query.refetch()
+  return { page, goTo, retry: refresh, refresh }
 }

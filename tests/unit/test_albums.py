@@ -1,23 +1,23 @@
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from unittest.mock import AsyncMock, Mock, call
+from uuid import UUID, uuid4
 
-from app.api.dependencies import (
+from app.infrastructure.http.dependencies import (
     get_albums_service,
     get_auth_service,
-    get_posts_service,
 )
+from app.models.post import Post
 from app.repositories.albums import AlbumsRepository
-from app.services.albums import AlbumsService
+from app.repositories.posts import PostsRepository
+from app.services.albums import AlbumCoverView, AlbumListView, AlbumsService
 from app.services.errors import (
-    AlbumAssignmentConflictError,
     AlbumCoverUnavailableError,
     AlbumNotFoundError,
-    PostForbiddenError,
-    PostNotFoundError,
 )
+from app.services.post_views import PostsPage
 from main import app
 from tests.http_helpers import request
 
@@ -28,50 +28,115 @@ async def transaction():
 
 
 class AlbumsTest(IsolatedAsyncioTestCase):
-    async def test_author_is_required_to_move_or_remove_a_post(self) -> None:
-        post_id, owner, other, album_id = (uuid4() for _ in range(4))
+    async def test_list_prepares_cover_and_omits_incomplete_pairs(self) -> None:
         repo = Mock(spec_set=AlbumsRepository)
-        repo.get_post_author.return_value = owner
-        repo.lock.return_value = SimpleNamespace(id=album_id)
-        service = AlbumsService(repo, transaction)
+        album = SimpleNamespace(id=uuid4(), name="Поездка")
+        empty = SimpleNamespace(id=uuid4(), name="Пустой")
+        post_id, photo_id = uuid4(), uuid4()
+        repo.list.return_value = [(album, post_id, photo_id), (empty, None, photo_id)]
+        service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
 
-        with self.assertRaises(PostForbiddenError):
-            await service.set_assignment(post_id, other, album_id)
-        repo.assign.assert_not_awaited()
+        self.assertEqual(
+            await service.list(),
+            [
+                AlbumListView(album.id, album.name, AlbumCoverView(post_id, photo_id)),
+                AlbumListView(empty.id, empty.name, None),
+            ],
+        )
 
-        await service.set_assignment(post_id, owner, album_id)
-        repo.get_post_author.assert_awaited_with(post_id, lock=True)
-        repo.assign.assert_awaited_once_with(post_id, album_id)
-
-        await service.set_assignment(post_id, owner, None)
-        repo.assign.assert_awaited_with(post_id, None)
-
-        repo.lock.return_value = None
-        with self.assertRaises(AlbumNotFoundError):
-            await service.set_assignment(post_id, owner, album_id)
-        repo.get_post_author.return_value = None
-        with self.assertRaises(PostNotFoundError):
-            await service.set_assignment(post_id, owner, None)
-        self.assertEqual(repo.assign.await_count, 2)
-
-    async def test_album_routes_validate_input_and_require_session(self) -> None:
-        auth, albums, posts = AsyncMock(), AsyncMock(), AsyncMock()
-        author_id, album_id, post_id = (uuid4() for _ in range(3))
+    async def test_album_posts_validate_offset_and_limit(
+        self,
+    ) -> None:
+        auth, albums = AsyncMock(), AsyncMock()
+        author_id, album_id = uuid4(), uuid4()
         auth.current_account.return_value = SimpleNamespace(id=author_id, role="member")
-        albums.create.return_value = SimpleNamespace(id=album_id, name="Поездка")
-        photo_id = uuid4()
-        albums.list.return_value = [(albums.create.return_value, post_id, photo_id)]
-        albums.posts.return_value = []
-        albums.get_assignment.return_value = album_id
-        posts.unread_comments.return_value = {}
+        albums.posts_page.return_value = PostsPage([], limit=100, offset=4)
         app.dependency_overrides[get_auth_service] = lambda: auth
         app.dependency_overrides[get_albums_service] = lambda: albums
-        app.dependency_overrides[get_posts_service] = lambda: posts
+        self.addCleanup(app.dependency_overrides.clear)
+        url = f"/api/v1/albums/{album_id}/posts"
+        for query in ("limit=0", "limit=101", "offset=-1"):
+            response = await request(app, "GET", f"{url}?{query}", bearer="session")
+            self.assertEqual(response[0], 422)
+        status, _, page = await request(
+            app, "GET", f"{url}?limit=100&offset=4", bearer="session"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            page,
+            {
+                "items": [],
+                "limit": 100,
+                "offset": 4,
+                "previous_offset": 0,
+                "next_offset": None,
+            },
+        )
+        albums.posts_page.assert_awaited_once_with(
+            album_id, author_id, limit=100, offset=4
+        )
+
+    async def test_album_posts_page_fetches_unread_for_displayed_posts_only(
+        self,
+    ) -> None:
+        auth = AsyncMock()
+        repo = Mock(spec_set=AlbumsRepository)
+        posts = Mock(spec_set=PostsRepository)
+        album_id, reader_id, author_id, comment_id = (uuid4() for _ in range(4))
+        auth.current_account.return_value = SimpleNamespace(id=reader_id, role="member")
+        first, extra = [
+            Post(
+                id=uuid4(), author_id=author_id, text=text, created_at=datetime.now(UTC)
+            )
+            for text in ("visible", "extra")
+        ]
+        repo.exists.return_value = True
+        repo.list_posts.return_value = [first, extra]
+        posts.unread_comments.return_value = {first.id: comment_id}
+        posts.favorite_ids.return_value = {first.id}
+        service = AlbumsService(repo, transaction, posts)
+        app.dependency_overrides[get_auth_service] = lambda: auth
+        app.dependency_overrides[get_albums_service] = lambda: service
+        self.addCleanup(app.dependency_overrides.clear)
+        path = f"/api/v1/albums/{album_id}/posts?limit=1&offset=2"
+
+        status, _, page = await request(app, "GET", path, bearer="session")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            (page["limit"], page["offset"], page["next_offset"]), (1, 2, 3)
+        )
+        self.assertEqual(
+            [(item["id"], item["unread_comment_id"]) for item in page["items"]],
+            [(str(first.id), str(comment_id))],
+        )
+        repo.list_posts.assert_awaited_once_with(album_id, 2, 2)
+        posts.unread_comments.assert_awaited_once_with([first.id], reader_id)
+        posts.favorite_ids.assert_awaited_once_with([first.id], reader_id)
+        self.assertIs(page["items"][0]["is_favorite"], True)
+
+        repo.exists.return_value = False
+        self.assertEqual((await request(app, "GET", path, bearer="session"))[0], 404)
+        self.assertEqual(repo.list_posts.await_count, 1)
+        self.assertEqual(posts.unread_comments.await_count, 1)
+
+    async def test_album_routes_validate_input_and_require_session(self) -> None:
+        auth, albums = AsyncMock(), AsyncMock()
+        author_id, album_id, post_id = (uuid4() for _ in range(3))
+        auth.current_account.return_value = SimpleNamespace(id=author_id, role="member")
+        albums.create.return_value = SimpleNamespace(
+            id=album_id, name="Поездка", cover_photo_id=uuid4()
+        )
+        photo_id = uuid4()
+        albums.list.return_value = [
+            AlbumListView(album_id, "Поездка", AlbumCoverView(post_id, photo_id))
+        ]
+        albums.posts_page.return_value = PostsPage([], limit=20, offset=0)
+        app.dependency_overrides[get_auth_service] = lambda: auth
+        app.dependency_overrides[get_albums_service] = lambda: albums
         self.addCleanup(app.dependency_overrides.clear)
         albums_url = "/api/v1/albums"
         album_url = f"{albums_url}/{album_id}"
         album_posts = f"{album_url}/posts"
-        assignment = f"/api/v1/posts/{post_id}/album"
 
         for method, url, payload in (
             ("GET", albums_url, None),
@@ -79,8 +144,6 @@ class AlbumsTest(IsolatedAsyncioTestCase):
             ("GET", album_posts, None),
             ("PATCH", album_url, {"name": "Переименован"}),
             ("DELETE", album_url, None),
-            ("GET", assignment, None),
-            ("PUT", assignment, {"album_id": None}),
         ):
             self.assertEqual((await request(app, method, url, payload=payload))[0], 401)
 
@@ -113,7 +176,9 @@ class AlbumsTest(IsolatedAsyncioTestCase):
                 ],
             ),
         )
+        auth.current_account.reset_mock()
         status, _, data = await request(app, "GET", album_posts, bearer="session")
+        auth.current_account.assert_awaited_once_with("session")
         self.assertEqual(status, 200)
         self.assertEqual(
             data,
@@ -126,15 +191,6 @@ class AlbumsTest(IsolatedAsyncioTestCase):
             },
         )
 
-        status, _, data = await request(app, "GET", assignment, bearer="session")
-        self.assertEqual((status, data), (200, {"album_id": str(album_id)}))
-        status, headers, data = await request(
-            app, "PUT", assignment, bearer="session", payload={"album_id": None}
-        )
-        self.assertEqual((status, data), (204, None))
-        self.assertEqual(headers[b"cache-control"], b"private, no-store")
-        albums.set_assignment.assert_awaited_once_with(post_id, author_id, None)
-
         self.assertEqual(
             (
                 await request(
@@ -143,15 +199,17 @@ class AlbumsTest(IsolatedAsyncioTestCase):
             )[0],
             422,
         )
-        albums.rename.assert_not_awaited()
-        albums.rename.return_value = SimpleNamespace(id=album_id, name="Тест")
+        albums.update.assert_not_awaited()
+        albums.update.return_value = SimpleNamespace(id=album_id, name="Тест")
         status, _, renamed = await request(
             app, "PATCH", album_url, bearer="session", payload={"name": " Тест "}
         )
         self.assertEqual(
             (status, renamed), (200, {"id": str(album_id), "name": "Тест"})
         )
-        albums.rename.assert_awaited_once_with(album_id, "Тест")
+        albums.update.assert_awaited_once_with(
+            album_id, name="Тест", cover_photo_id=None, update_cover=False
+        )
         status, headers, body = await request(
             app, "DELETE", album_url, bearer="session"
         )
@@ -167,13 +225,13 @@ class AlbumsTest(IsolatedAsyncioTestCase):
         album = SimpleNamespace(id=uuid4(), name="Before")
         repo = Mock(spec_set=AlbumsRepository)
         repo.lock.return_value = album
-        service = AlbumsService(repo, transaction)
-        self.assertEqual((await service.rename(album.id, "After")).name, "After")
+        service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
+        self.assertEqual((await service.update(album.id, name="After")).name, "After")
         await service.delete(album.id)
         repo.remove.assert_awaited_once_with(album)
         repo.lock.return_value = None
         with self.assertRaises(AlbumNotFoundError):
-            await service.rename(album.id, "Not here")
+            await service.update(album.id, name="Not here")
         with self.assertRaises(AlbumNotFoundError):
             await service.delete(album.id)
 
@@ -181,91 +239,130 @@ class AlbumsTest(IsolatedAsyncioTestCase):
         self,
     ) -> None:
         album_id, photo_id = uuid4(), uuid4()
-        album = SimpleNamespace(cover_photo_id=None)
+        album = SimpleNamespace(name="Before", cover_photo_id=None)
         repo = Mock(spec_set=AlbumsRepository)
         repo.lock.return_value = album
-        service = AlbumsService(repo, transaction)
+        service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
 
         repo.lock_cover_photo.return_value = False
         with self.assertRaises(AlbumCoverUnavailableError):
-            await service.set_cover(album_id, photo_id)
+            await service.update(
+                album_id, name="After", cover_photo_id=photo_id, update_cover=True
+            )
         repo.lock.assert_not_awaited()
-        self.assertIsNone(album.cover_photo_id)
+        self.assertEqual((album.name, album.cover_photo_id), ("Before", None))
 
         repo.lock_cover_photo.return_value = True
-        await service.set_cover(album_id, photo_id)
+        await service.update(
+            album_id, name="After", cover_photo_id=photo_id, update_cover=True
+        )
+        self.assertEqual((album.name, album.cover_photo_id), ("After", photo_id))
+        await service.update(album_id, name="Renamed")
         self.assertEqual(album.cover_photo_id, photo_id)
-        await service.set_cover(album_id, None)
+        await service.update(album_id, update_cover=True)
+        self.assertEqual(album.name, "Renamed")
         self.assertIsNone(album.cover_photo_id)
         self.assertEqual(repo.lock_cover_photo.await_count, 2)
 
-    async def test_bulk_add_checks_all_posts_and_does_not_move_silently(self) -> None:
-        album_id, first, second, owner, other = (uuid4() for _ in range(5))
+    async def test_move_locks_albums_in_uuid_order_before_clearing_source_cover(
+        self,
+    ) -> None:
         repo = Mock(spec_set=AlbumsRepository)
-        repo.lock.return_value = SimpleNamespace(id=album_id)
-        service = AlbumsService(repo, transaction)
+        service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
+        post_id = uuid4()
+        first, second = UUID(int=1), UUID(int=2)
+        for source, destination in ((first, second), (second, first), (second, None)):
+            with self.subTest(source=source, destination=destination):
+                repo.reset_mock()
+                repo.get_assignment.return_value = SimpleNamespace(album_id=source)
+                repo.lock.side_effect = lambda album_id: SimpleNamespace(id=album_id)
+                await service.assign_locked_post(post_id, destination)
+                locked = [first, second] if destination is not None else [source]
+                self.assertEqual(
+                    repo.mock_calls,
+                    [
+                        call.get_assignment(post_id),
+                        *(call.lock(album_id) for album_id in locked),
+                        call.clear_cover_for_post(source, post_id),
+                        call.assign(post_id, destination),
+                    ],
+                )
 
-        repo.lock_post_authors.return_value = {first: owner}
-        with self.assertRaises(PostNotFoundError):
-            await service.add_posts(album_id, owner, [first, second])
-        repo.lock_post_authors.return_value = {first: owner, second: other}
-        with self.assertRaises(PostForbiddenError):
-            await service.add_posts(album_id, owner, [first, second])
-        repo.lock_post_authors.return_value = {first: owner, second: owner}
-        repo.assigned_elsewhere.return_value = True
-        with self.assertRaises(AlbumAssignmentConflictError):
-            await service.add_posts(album_id, owner, [first, second])
+    async def test_same_or_missing_destination_does_not_clear_cover_or_move_post(
+        self,
+    ) -> None:
+        repo = Mock(spec_set=AlbumsRepository)
+        service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
+        post_id, source, destination = uuid4(), UUID(int=1), UUID(int=2)
+        repo.get_assignment.return_value = SimpleNamespace(album_id=source)
+        repo.lock.side_effect = lambda album_id: (
+            SimpleNamespace(id=source) if album_id == source else None
+        )
+        await service.assign_locked_post(post_id, source)
+        with self.assertRaises(AlbumNotFoundError):
+            await service.assign_locked_post(post_id, destination)
+        repo.clear_cover_for_post.assert_not_awaited()
         repo.assign.assert_not_awaited()
 
-        repo.assigned_elsewhere.return_value = False
-        await service.add_posts(album_id, owner, [first, second, first])
-        repo.lock_post_authors.assert_awaited_with([first, second])
-        self.assertEqual(repo.assign.await_count, 2)
+    async def test_bulk_album_routes_are_removed(self) -> None:
+        album = f"/api/v1/albums/{uuid4()}"
+        self.assertEqual((await request(app, "GET", f"{album}/candidates"))[0], 404)
+        status, headers, _ = await request(
+            app, "POST", f"{album}/posts", payload={"post_ids": [str(uuid4())]}
+        )
+        self.assertEqual(status, 405)
+        self.assertEqual(headers[b"allow"], b"GET")
 
-    async def test_cover_and_bulk_routes_require_auth_and_validate_limits(self) -> None:
+    async def test_cover_update_requires_auth_and_validates_body(self) -> None:
         auth, albums = AsyncMock(), AsyncMock()
-        author_id, album_id, post_id, photo_id = (uuid4() for _ in range(4))
+        author_id, album_id, photo_id = (uuid4() for _ in range(3))
         auth.current_account.return_value = SimpleNamespace(id=author_id, role="member")
         app.dependency_overrides[get_auth_service] = lambda: auth
         app.dependency_overrides[get_albums_service] = lambda: albums
         self.addCleanup(app.dependency_overrides.clear)
         album = f"/api/v1/albums/{album_id}"
-        cover = f"{album}/cover"
-        posts = f"{album}/posts"
-        body = {"photo_id": str(photo_id)}
-        self.assertEqual((await request(app, "PUT", cover, payload=body))[0], 401)
+        body = {"cover_photo_id": str(photo_id)}
+        self.assertEqual((await request(app, "PATCH", album, payload=body))[0], 401)
         self.assertEqual(
-            (await request(app, "POST", posts, payload={"post_ids": [str(post_id)]}))[
-                0
-            ],
-            401,
+            (
+                await request(
+                    app, "PUT", f"{album}/cover", bearer="session", payload=body
+                )
+            )[0],
+            404,
         )
-        self.assertEqual((await request(app, "GET", f"{album}/candidates"))[0], 401)
-        for invalid in ([], [str(post_id)] * 51):
+        for invalid in (
+            {},
+            {"cover_photo_id": "no-id"},
+            {"name": None},
+            {"photo_id": str(photo_id)},
+        ):
             self.assertEqual(
-                (
-                    await request(
-                        app,
-                        "POST",
-                        posts,
-                        bearer="session",
-                        payload={"post_ids": invalid},
-                    )
-                )[0],
+                (await request(app, "PATCH", album, bearer="session", payload=invalid))[
+                    0
+                ],
                 422,
             )
-        status, headers, _ = await request(
-            app, "PUT", cover, bearer="session", payload=body
+        albums.update.assert_not_awaited()
+        albums.update.return_value = SimpleNamespace(id=album_id, name="Album")
+        status, headers, updated = await request(
+            app, "PATCH", album, bearer="session", payload=body
         )
-        self.assertEqual(status, 204)
-        self.assertEqual(headers[b"cache-control"], b"private, no-store")
-        albums.set_cover.assert_awaited_once_with(album_id, photo_id)
-        albums.set_cover.side_effect = AlbumCoverUnavailableError
         self.assertEqual(
-            (await request(app, "PUT", cover, bearer="session", payload=body))[0], 404
+            (status, updated), (200, {"id": str(album_id), "name": "Album"})
+        )
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        albums.update.assert_awaited_once_with(
+            album_id, name=None, cover_photo_id=photo_id, update_cover=True
         )
         status, _, _ = await request(
-            app, "POST", posts, bearer="session", payload={"post_ids": [str(post_id)]}
+            app, "PATCH", album, bearer="session", payload={"cover_photo_id": None}
         )
-        self.assertEqual(status, 204)
-        albums.add_posts.assert_awaited_once_with(album_id, author_id, [post_id])
+        self.assertEqual(status, 200)
+        albums.update.assert_awaited_with(
+            album_id, name=None, cover_photo_id=None, update_cover=True
+        )
+        albums.update.side_effect = AlbumCoverUnavailableError
+        self.assertEqual(
+            (await request(app, "PATCH", album, bearer="session", payload=body))[0], 404
+        )

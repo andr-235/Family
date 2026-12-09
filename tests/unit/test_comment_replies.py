@@ -4,7 +4,10 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
 
-from app.api.dependencies import get_auth_service, get_comments_service
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.http.dependencies import get_auth_service, get_comments_service
 from app.models.post_comment import PostComment
 from app.repositories.comments import CommentsRepository
 from app.services.comments import CommentsService
@@ -25,14 +28,23 @@ class MemoryComments:
     async def lock_visible_post(self, post_id: UUID) -> bool:
         return post_id in self.visible
 
+    async def get_post_id(self, comment_id: UUID) -> UUID | None:
+        comment = self.items.get(comment_id)
+        return comment.post_id if comment is not None else None
+
     async def get(self, post_id: UUID, comment_id: UUID) -> PostComment | None:
         comment = self.items.get(comment_id)
         return comment if comment is not None and comment.post_id == post_id else None
 
-    async def list(self, post_id: UUID) -> list[PostComment]:
-        return [
+    async def list_visible(
+        self, post_id: UUID, limit: int, offset: int
+    ) -> list[PostComment] | None:
+        if post_id not in self.visible:
+            return None
+        comments = [
             comment for comment in self.items.values() if comment.post_id == post_id
         ]
+        return comments[offset : offset + limit]
 
     def add(self, comment: PostComment) -> None:
         self.items[comment.id] = comment
@@ -51,14 +63,14 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
             "owner": SimpleNamespace(id=self.owner),
             "member": SimpleNamespace(id=self.member),
         }.get
-        service = CommentsService(
-            Mock(spec_set=CommentsRepository, wraps=self.repo), transaction
-        )
+        self.repo_mock = Mock(spec_set=CommentsRepository, wraps=self.repo)
+        service = CommentsService(self.repo_mock, transaction)
         app.dependency_overrides[get_auth_service] = lambda: auth
         app.dependency_overrides[get_comments_service] = lambda: service
         self.addCleanup(app.dependency_overrides.clear)
         self.post_id, self.other_post = self.repo.visible
-        self.url = f"/api/v1/posts/{self.post_id}/comments"
+        self.url = "/api/v1/comments"
+        self.list_url = f"{self.url}?post_id={self.post_id}"
 
     async def create(
         self, bearer: str, text: str, parent_id: str | None = None
@@ -68,7 +80,11 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
             "POST",
             self.url,
             bearer=bearer,
-            payload={"text": text, "reply_to_id": parent_id},
+            payload={
+                "post_id": str(self.post_id),
+                "text": text,
+                "reply_to_id": parent_id,
+            },
         )
         self.assertEqual(status, 201)
         assert isinstance(data, dict)
@@ -86,8 +102,14 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(by_member["reply_to_id"], parent["id"])
         self.assertEqual(by_owner["reply_to_id"], parent["id"])
         self.assertEqual(
-            (await request(app, "GET", self.url, bearer="member"))[2],
-            [parent, by_member, by_owner],
+            (await request(app, "GET", self.list_url, bearer="member"))[2],
+            dict(
+                items=[parent, by_member, by_owner],
+                limit=20,
+                offset=0,
+                next_offset=None,
+                previous_offset=None,
+            ),
         )
         status, _, edited = await request(
             app,
@@ -106,16 +128,77 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
             )[0],
             204,
         )
-        status, _, remaining = await request(app, "GET", self.url, bearer="owner")
-        self.assertEqual((status, remaining), (200, [edited, by_owner]))
+        status, _, remaining = await request(app, "GET", self.list_url, bearer="owner")
+        self.assertEqual(status, 200)
+        assert isinstance(remaining, dict)
+        self.assertEqual(remaining["items"], [edited, by_owner])
         self.assertNotIn("Original comment", str(remaining))
         self.assertEqual(
             set(by_member), {"id", "author_id", "text", "created_at", "reply_to_id"}
         )
 
+    async def test_list_comment_pages_and_reject_invalid_bounds(self) -> None:
+        first = await self.create("owner", "First")
+        second = await self.create("member", "Second", first["id"])
+        status, _, page = await request(
+            app, "GET", f"{self.list_url}&limit=1", bearer="member"
+        )
+        self.assertEqual(
+            (status, page),
+            (
+                200,
+                dict(
+                    items=[first],
+                    limit=1,
+                    offset=0,
+                    next_offset=1,
+                    previous_offset=None,
+                ),
+            ),
+        )
+        status, _, page = await request(
+            app, "GET", f"{self.list_url}&limit=1&offset=1", bearer="member"
+        )
+        self.assertEqual(
+            (status, page),
+            (
+                200,
+                dict(
+                    items=[second],
+                    limit=1,
+                    offset=1,
+                    next_offset=None,
+                    previous_offset=0,
+                ),
+            ),
+        )
+        for params in ("limit=0", "limit=101", "offset=-1"):
+            with self.subTest(params=params):
+                status, _, _ = await request(
+                    app, "GET", f"{self.list_url}&{params}", bearer="member"
+                )
+                self.assertEqual(status, 422)
+
+    async def test_read_empty_page_does_not_lock_post(self) -> None:
+        status, _, page = await request(
+            app, "GET", f"{self.list_url}&offset=20", bearer="member"
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(page, dict)
+        self.assertEqual(page["items"], [])
+        self.repo_mock.lock_visible_post.assert_not_called()
+        self.repo.visible.remove(self.post_id)
+        status, _, _ = await request(app, "GET", self.list_url, bearer="member")
+        self.assertEqual(status, 404)
+        self.repo_mock.lock_visible_post.assert_not_called()
+
     async def test_reply_requires_same_visible_post_and_live_parent(self) -> None:
         parent = await self.create("owner", "Parent")
-        payload = {"text": "Reply", "reply_to_id": parent["id"]}
+        payload = {
+            "post_id": str(self.post_id),
+            "text": "Reply",
+            "reply_to_id": parent["id"],
+        }
         self.assertEqual(
             (await request(app, "POST", self.url, payload=payload))[0], 401
         )
@@ -124,9 +207,9 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
                 await request(
                     app,
                     "POST",
-                    f"/api/v1/posts/{self.other_post}/comments",
+                    self.url,
                     bearer="member",
-                    payload=payload,
+                    payload={**payload, "post_id": str(self.other_post)},
                 )
             )[0],
             404,
@@ -156,9 +239,82 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
                     "POST",
                     self.url,
                     bearer="member",
-                    payload={"text": "Reply", "reply_to_id": "not a UUID"},
+                    payload={**payload, "reply_to_id": "not a UUID"},
                 )
             )[0],
             422,
         )
         self.assertEqual(self.repo.items, {})
+
+    async def test_standalone_routes_require_visible_post_and_author(self) -> None:
+        comment = await self.create("owner", "Original")
+        path = f"{self.url}/{comment['id']}"
+        self.assertEqual(
+            (
+                await request(
+                    app, "GET", f"/api/v1/posts/{self.post_id}/comments", bearer="owner"
+                )
+            )[0],
+            404,
+        )
+        self.assertEqual(
+            (
+                await request(
+                    app, "POST", self.url, bearer="owner", payload={"text": "No post"}
+                )
+            )[0],
+            422,
+        )
+        for method, payload in (("PATCH", {"text": "Edited"}), ("DELETE", None)):
+            status, _, body = await request(
+                app, method, path, bearer="member", payload=payload
+            )
+            self.assertEqual(status, 403)
+            self.assertEqual(
+                body, {"detail": "Только автор может изменить или удалить комментарий."}
+            )
+        self.repo.visible.remove(self.post_id)
+        for method, url, payload in (
+            ("GET", self.list_url, None),
+            ("PATCH", path, {"text": "Edited"}),
+            ("DELETE", path, None),
+            ("PUT", f"{path}/read", None),
+        ):
+            self.assertEqual(
+                (await request(app, method, url, bearer="owner", payload=payload))[0],
+                404,
+            )
+
+
+class CommentRepositoryTest(IsolatedAsyncioTestCase):
+    async def test_read_uses_one_snapshot_without_a_row_lock(self) -> None:
+        session = AsyncMock(spec=AsyncSession)
+        scalars = Mock()
+        session.scalars.return_value = scalars
+        repository = CommentsRepository(session)
+        post_id = uuid4()
+        scalars.all.return_value = [None]
+        self.assertEqual(await repository.list_visible(post_id, 21, 20), [])
+        session.scalars.assert_awaited_once()
+        statement = session.scalars.await_args.args[0]
+        sql = str(statement.compile(dialect=postgresql.dialect()))
+        self.assertIn("LEFT OUTER JOIN", sql)
+        self.assertIn("posts.deleted_at IS NULL", sql)
+        self.assertIn("LIMIT", sql)
+        self.assertIn("OFFSET", sql)
+        self.assertNotIn("FOR UPDATE", sql)
+
+        scalars.all.return_value = []
+        self.assertIsNone(await repository.list_visible(post_id, 21, 20))
+
+    async def test_post_detail_selects_a_bounded_excerpt_of_comment_ids(self) -> None:
+        session = AsyncMock(spec=AsyncSession)
+        comment_id = uuid4()
+        session.scalars.return_value = [comment_id]
+        post_id = uuid4()
+        self.assertEqual(
+            await CommentsRepository(session).list_ids(post_id), [comment_id]
+        )
+        statement = session.scalars.await_args.args[0]
+        self.assertIn("LIMIT", str(statement))
+        self.assertCountEqual(statement.compile().params.values(), [post_id, 100])

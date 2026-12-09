@@ -14,8 +14,15 @@ async function fillCredentials(page: Page, login: string) {
 
 async function signIn(page: Page, login: string) {
   await fillCredentials(page, login)
+  const loginResponse = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/v1/auth/login' && response.request().method() === 'POST',
+  )
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  const response = await loginResponse
+  expect(response.status()).toBe(200)
+  const { access_token }: { access_token: string } = await response.json()
   await expect(page.getByRole('navigation', { name: 'Основная навигация' })).toBeVisible()
+  return { Authorization: `Bearer ${access_token}` }
 }
 
 function testPost(page: Page) {
@@ -28,18 +35,19 @@ async function expectPhoto(page: Page) {
   await expect(photo).toHaveJSProperty('naturalWidth', 4)
 }
 
-test('two family accounts invite, publish a photo, delete and restore the post', async ({
+test('two family accounts invite, publish a photo, and permanently delete the post', async ({
   page: owner, browser, baseURL,
 }) => {
   if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1') {
     throw new Error('Set FAMILY_E2E_ORIGIN to an isolated loopback Compose test stack.')
   }
 
-  await test.step('Owner signs in and requests an invitation', async () => {
+  const ownerHeaders = await test.step('Owner signs in and requests an invitation', async () => {
     await owner.goto('/')
-    await signIn(owner, 'e2e-owner')
+    const headers = await signIn(owner, 'e2e-owner')
     await owner.getByRole('button', { name: 'Профиль', exact: true }).click()
     await owner.getByRole('button', { name: 'Пригласить', exact: true }).click()
+    return headers
   })
   const link = owner.getByLabel('Ссылка-приглашение')
   await expect(owner.getByRole('button', { name: 'Скопировать ссылку', exact: true })).toBeVisible()
@@ -56,25 +64,44 @@ test('two family accounts invite, publish a photo, delete and restore the post',
   })
   try {
     const member = await memberContext.newPage()
-    await test.step('Invited member registers and signs in independently', async () => {
+    const memberHeaders = await test.step('Invited member registers and signs in independently', async () => {
       await member.goto(invitation.href)
       await fillCredentials(member, 'e2e-member')
       await member.getByRole('button', { name: 'Создать аккаунт', exact: true }).click()
       await expect(member.getByRole('button', { name: 'Войти', exact: true })).toBeVisible()
-      await signIn(member, 'e2e-member')
+      return signIn(member, 'e2e-member')
     })
 
-    await test.step('Owner publishes a photo visible to both family members', async () => {
+    const { postUrl, photoUrl } = await test.step('Owner publishes a photo visible to both family members', async () => {
       await owner.getByRole('button', { name: 'Новая запись', exact: true }).click()
       await owner.getByLabel('Текст или подпись к фото').fill(caption)
       await owner.getByLabel('Добавить фото').setInputFiles({
         name: 'synthetic.png', mimeType: 'image/png', buffer: png,
       })
+      const publishResponse = owner.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/api/v1/posts' && response.request().method() === 'POST',
+      )
       await owner.getByRole('button', { name: 'Опубликовать', exact: true }).click()
+      const response = await publishResponse
+      expect(response.status()).toBe(201)
+      const published: { id: string; attachments: { type: string; photo?: { url: string } }[] } = await response.json()
+      const photoUrl = published.attachments.find((attachment) => attachment.type === 'photo')?.photo?.url
+      expect(photoUrl).toMatch(/^\/api\/v1\/photos\/[0-9a-f-]+$/u)
+      if (!photoUrl) throw new Error('Published photo URL missing')
       await expectPhoto(owner)
       await member.reload()
       await signIn(member, 'e2e-member')
       await expectPhoto(member)
+      return { postUrl: `/api/v1/posts/${published.id}`, photoUrl }
+    })
+
+    await test.step('Both accounts can access the direct post and original URLs before deletion', async () => {
+      for (const [page, headers] of [[owner, ownerHeaders], [member, memberHeaders]] as const) {
+        expect((await page.request.get(postUrl, { headers })).status()).toBe(200)
+        const original = await page.request.get(photoUrl, { headers })
+        expect(original.status()).toBe(200)
+        expect(await original.body()).toEqual(png)
+      }
     })
 
     await test.step('The member can find the post and view storage usage', async () => {
@@ -105,20 +132,14 @@ test('two family accounts invite, publish a photo, delete and restore the post',
       await expect(member.getByText('Пока нет записей. Здесь будут ваши семейные фото и истории.', { exact: true })).toBeVisible()
       await expect(testPost(member)).toHaveCount(0)
     })
-
-    await test.step('The owner restores the post and both can see the photo again', async () => {
-      await owner.getByRole('button', { name: 'Профиль', exact: true }).click()
-      await owner.getByRole('button', { name: 'Удалённые записи', exact: true }).click()
-      const deleted = owner.getByRole('listitem').filter({ hasText: caption })
-      await deleted.getByRole('button', { name: 'Восстановить', exact: true }).click()
-      await expect(owner.getByText('Пока нет записей, которые можно восстановить.')).toBeVisible()
-      await owner.getByRole('button', { name: 'Назад в профиль', exact: true }).click()
-      await owner.getByRole('button', { name: 'Лента', exact: true }).click()
-      await expectPhoto(owner)
-      await member.reload()
-      await signIn(member, 'e2e-member')
-      await expectPhoto(member)
+    await test.step('The old post and original URLs now return 404 for both accounts', async () => {
+      for (const [page, headers] of [[owner, ownerHeaders], [member, memberHeaders]] as const) {
+        expect((await page.request.get(postUrl, { headers })).status()).toBe(404)
+        expect((await page.request.get(photoUrl, { headers })).status()).toBe(404)
+      }
     })
+    await owner.getByRole('button', { name: 'Профиль', exact: true }).click()
+    await expect(owner.getByRole('button', { name: 'Удалённые записи', exact: true })).toHaveCount(0)
   } finally {
     await memberContext.close()
   }

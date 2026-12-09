@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useAuthStore } from './stores/auth'
-import { InviteForm } from './widgets/InviteForm'
-import { LoginForm } from './widgets/LoginForm'
+import { InviteForm } from './widgets/invitations/InviteForm'
+import { LoginForm } from './widgets/auth/LoginForm'
 
-const SignedInFamily = lazy(() => import('./widgets/SignedInFamily'))
+const SignedInFamily = lazy(() => import('./widgets/shell/SignedInFamily'))
 
 function readInvitation() {
   if (!/^\/invite\/?$/.test(window.location.pathname)) return null

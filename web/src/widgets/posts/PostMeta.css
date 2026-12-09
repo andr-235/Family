@@ -1,0 +1,22 @@
+.post-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 10px;
+  font-size: 0.9rem;
+}
+
+
+
+.post-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.post-meta time { flex: none; margin-inline-start: auto; color: #bfb6c8; font-size: 0.8125rem; }

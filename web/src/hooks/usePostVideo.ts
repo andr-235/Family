@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getPostVideo } from '../api/posts'
+import { getVideo } from '../api/videos'
 
-export function usePostVideo(token: string, postId: string, videoId: string) {
+export function usePostVideo(token: string, videoId: string) {
   const [attempt, setAttempt] = useState(0)
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
@@ -11,7 +11,7 @@ export function usePostVideo(token: string, postId: string, videoId: string) {
     if (!attempt) return
     const controller = new AbortController()
     let objectUrl = ''
-    void getPostVideo(token, postId, videoId, controller.signal).then((blob) => {
+    void getVideo(token, videoId, controller.signal).then((blob) => {
       if (controller.signal.aborted) return
       objectUrl = URL.createObjectURL(blob)
       setUrl(objectUrl)
@@ -25,7 +25,7 @@ export function usePostVideo(token: string, postId: string, videoId: string) {
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [attempt, token, postId, videoId])
+  }, [attempt, token, videoId])
 
   function load() {
     setFailed(false)

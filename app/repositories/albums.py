@@ -1,10 +1,10 @@
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.album import Album, AlbumPost
+from app.models.album import Album, AlbumMembership
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
 
@@ -19,12 +19,12 @@ class AlbumsRepository:
     async def list(self) -> list[tuple[Album, UUID | None, UUID | None]]:
         covers = (
             select(
-                AlbumPost.album_id,
+                AlbumMembership.album_id,
                 Post.id.label("post_id"),
                 PostPhoto.id.label("photo_id"),
                 func.row_number()
                 .over(
-                    partition_by=AlbumPost.album_id,
+                    partition_by=AlbumMembership.album_id,
                     order_by=(
                         (Album.cover_photo_id == PostPhoto.id).desc().nulls_last(),
                         Post.created_at.desc(),
@@ -34,9 +34,9 @@ class AlbumsRepository:
                 )
                 .label("rank"),
             )
-            .select_from(AlbumPost)
-            .join(Album, Album.id == AlbumPost.album_id)
-            .join(Post, Post.id == AlbumPost.post_id)
+            .select_from(AlbumMembership)
+            .join(Album, Album.id == AlbumMembership.album_id)
+            .join(Post, Post.id == AlbumMembership.post_id)
             .join(PostPhoto, PostPhoto.post_id == Post.id)
             .where(Post.deleted_at.is_(None))
             .subquery()
@@ -60,12 +60,10 @@ class AlbumsRepository:
         await self.session.delete(album)
 
     async def list_posts(self, album_id: UUID, limit: int, offset: int) -> list[Post]:
-        if offset > 2**63 - 1:
-            return []
         rows = await self.session.scalars(
             select(Post)
-            .join(AlbumPost, Post.id == AlbumPost.post_id)
-            .where(AlbumPost.album_id == album_id, Post.deleted_at.is_(None))
+            .join(AlbumMembership, Post.id == AlbumMembership.post_id)
+            .where(AlbumMembership.album_id == album_id, Post.deleted_at.is_(None))
             .options(selectinload(Post.photos))
             .order_by(Post.created_at.desc(), Post.id.desc())
             .limit(limit)
@@ -84,65 +82,39 @@ class AlbumsRepository:
             return False
         photo = await self.session.scalar(
             select(PostPhoto.id)
-            .join(AlbumPost, AlbumPost.post_id == PostPhoto.post_id)
+            .join(AlbumMembership, AlbumMembership.post_id == PostPhoto.post_id)
             .where(
                 PostPhoto.id == photo_id,
-                AlbumPost.post_id == post,
-                AlbumPost.album_id == album_id,
+                AlbumMembership.post_id == post,
+                AlbumMembership.album_id == album_id,
             )
         )
         return photo is not None
 
-    async def list_candidates(
-        self, author_id: UUID, limit: int, offset: int
-    ) -> list[tuple[Post, Album | None]]:
-        if offset > 2**63 - 1:
-            return []
-        rows = await self.session.execute(
-            select(Post, Album)
-            .outerjoin(AlbumPost, AlbumPost.post_id == Post.id)
-            .outerjoin(Album, AlbumPost.album_id == Album.id)
-            .where(Post.author_id == author_id, Post.deleted_at.is_(None))
-            .options(selectinload(Post.photos))
-            .order_by(Post.created_at.desc(), Post.id.desc())
-            .limit(limit)
-            .offset(offset)
-        )
-        return [(post, album) for post, album in rows]
+    async def get_assignment(self, post_id: UUID) -> AlbumMembership | None:
+        return await self.session.get(AlbumMembership, post_id)
 
-    async def lock_post_authors(self, post_ids: list[UUID]) -> dict[UUID, UUID]:
-        rows = await self.session.execute(
-            select(Post.id, Post.author_id)
-            .where(Post.id.in_(post_ids), Post.deleted_at.is_(None))
-            .order_by(Post.id)
-            .with_for_update()
+    async def clear_cover_for_post(self, album_id: UUID, post_id: UUID) -> None:
+        covers_post = (
+            select(PostPhoto.id)
+            .where(PostPhoto.id == Album.cover_photo_id, PostPhoto.post_id == post_id)
+            .exists()
         )
-        return {post_id: author_id for post_id, author_id in rows}
-
-    async def assigned_elsewhere(self, post_ids: list[UUID], album_id: UUID) -> bool:
-        found = await self.session.scalar(
-            select(AlbumPost.post_id)
-            .where(AlbumPost.post_id.in_(post_ids), AlbumPost.album_id != album_id)
-            .limit(1)
+        await self.session.execute(
+            update(Album)
+            .where(Album.id == album_id, covers_post)
+            .values(cover_photo_id=None)
         )
-        return found is not None
-
-    async def get_post_author(
-        self, post_id: UUID, *, lock: bool = False
-    ) -> UUID | None:
-        query = select(Post.author_id).where(
-            Post.id == post_id, Post.deleted_at.is_(None)
-        )
-        return await self.session.scalar(query.with_for_update() if lock else query)
-
-    async def get_assignment(self, post_id: UUID) -> AlbumPost | None:
-        return await self.session.get(AlbumPost, post_id)
 
     async def assign(self, post_id: UUID, album_id: UUID | None) -> None:
-        assignment = await self.get_assignment(post_id)
+        # The source album may have been deleted, cascading its membership,
+        # while the caller waited to acquire the album locks.
+        assignment = await self.session.get(
+            AlbumMembership, post_id, populate_existing=True
+        )
         if assignment is None:
             if album_id is not None:
-                self.session.add(AlbumPost(post_id=post_id, album_id=album_id))
+                self.session.add(AlbumMembership(post_id=post_id, album_id=album_id))
         elif album_id is None:
             await self.session.delete(assignment)
         else:

@@ -9,10 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import open_db_engine
 from app.models.account import Account
+from app.models.media_cleanup import PendingMediaDeletion
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
-from app.repositories.storage import StorageRepository
-from app.services.storage import StorageService
+from app.repositories.accounts import AccountsRepository
+from app.services.accounts import AccountsService
 
 
 @skipUnless(
@@ -37,10 +38,12 @@ class StorageIntegrationTest(IsolatedAsyncioTestCase):
                 await outer.rollback()
 
     async def _exercise_usage(self, session: AsyncSession) -> None:
-        service = StorageService(StorageRepository(session))
+        service = AccountsService(AccountsRepository(session), session.begin)
         now = datetime.now(UTC)
+        detached_photo = uuid4()
+        detached_video = uuid4()
         async with session.begin():
-            before = await service.usage()
+            before = await service.storage_usage()
             await session.execute(
                 insert(Account)
                 .values(login="storage-ci", role="owner", password_hash="unused")
@@ -71,20 +74,41 @@ class StorageIntegrationTest(IsolatedAsyncioTestCase):
                 video_duration_ms=1000,
                 photos=[_photo(1, 60)],
             )
-            session.add_all((active, deleted))
+            session.add_all(
+                (
+                    active,
+                    deleted,
+                    PendingMediaDeletion(
+                        storage_key=detached_photo,
+                        size_bytes=17,
+                        attempted_at=now,
+                        is_video=False,
+                    ),
+                    PendingMediaDeletion(
+                        storage_key=detached_video,
+                        size_bytes=23,
+                        attempted_at=now,
+                        is_video=True,
+                    ),
+                )
+            )
 
         async with session.begin():
-            usage = await service.usage()
-            self.assertEqual(usage.photos_bytes - before.photos_bytes, 560)
-            self.assertEqual(usage.videos_bytes - before.videos_bytes, 1050)
-            self.assertEqual(usage.total_bytes - before.total_bytes, 1610)
+            usage = await service.storage_usage()
+            self.assertEqual(usage.photos_bytes - before.photos_bytes, 577)
+            self.assertEqual(usage.videos_bytes - before.videos_bytes, 1073)
+            self.assertEqual(usage.total_bytes - before.total_bytes, 1650)
             self.assertEqual(
-                usage.pending_cleanup_bytes - before.pending_cleanup_bytes, 110
+                usage.pending_cleanup_bytes - before.pending_cleanup_bytes, 150
             )
             await session.delete(deleted)
+            for key in (detached_photo, detached_video):
+                queued = await session.get(PendingMediaDeletion, key)
+                assert queued is not None
+                await session.delete(queued)
 
         async with session.begin():
-            usage = await service.usage()
+            usage = await service.storage_usage()
             self.assertEqual(usage.total_bytes - before.total_bytes, 1500)
             self.assertEqual(usage.pending_cleanup_bytes, before.pending_cleanup_bytes)
 

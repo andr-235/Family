@@ -1,14 +1,18 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import Date, cast, func, select, tuple_, update
+from sqlalchemy import Row, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.album import Album, AlbumPost
+from app.models.album import Album, AlbumMembership
+from app.models.media_cleanup import PendingMediaDeletion
 from app.models.post import Post
-from app.models.post_comment import PostComment
-from app.models.post_photo import PostPhoto
+from app.models.post_favorite import PostFavorite
+from app.repositories.comments import latest_unread_comment_id
+from app.repositories.post_queries import effective_post_date
+
+_russian_upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 
 
 class PostsRepository:
@@ -18,11 +22,33 @@ class PostsRepository:
     def add(self, post: Post) -> None:
         self.session.add(post)
 
+    def queue_media_cleanup(
+        self, files: dict[UUID, tuple[int, bool]], now: datetime
+    ) -> None:
+        self.session.add_all(
+            PendingMediaDeletion(
+                storage_key=key, size_bytes=size, is_video=is_video, attempted_at=now
+            )
+            for key, (size, is_video) in files.items()
+        )
+
+    async def lock_media_cleanup(self, limit: int) -> list[PendingMediaDeletion]:
+        rows = await self.session.scalars(
+            select(PendingMediaDeletion)
+            .order_by(
+                PendingMediaDeletion.attempted_at, PendingMediaDeletion.storage_key
+            )
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list(rows)
+
+    async def finish_media_cleanup(self, item: PendingMediaDeletion) -> None:
+        await self.session.delete(item)
+
     async def list_visible(
         self, limit: int, offset: int, *, pin_first: bool = False
     ) -> list[Post]:
-        if offset > 2**63 - 1:
-            return []
         order = (Post.created_at.desc(), Post.id.desc())
         if pin_first:
             order = (Post.pinned.desc(), *order)
@@ -60,44 +86,50 @@ class PostsRepository:
         )
         return list(rows)
 
-    async def list_archive(
-        self, limit: int, offset: int, *, month: str | None = None
-    ) -> list[Post]:
-        if offset > 2**63 - 1:
-            return []
-        day = func.coalesce(
-            Post.event_date, cast(func.timezone("UTC", Post.created_at), Date)
+    async def search(
+        self,
+        *,
+        terms: list[str],
+        date_from: date | None,
+        date_to: date | None,
+        album_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> list[Row[tuple[UUID, str | None, date | None, datetime]]]:
+        day = effective_post_date()
+        query = select(Post.id, Post.text, Post.event_date, Post.created_at).where(
+            Post.deleted_at.is_(None)
         )
-        query = select(Post).where(Post.deleted_at.is_(None), Post.photos.any())
-        if month:
-            year, month_number = (int(value) for value in month.split("-"))
-            query = query.where(
-                func.extract("year", day) == year,
-                func.extract("month", day) == month_number,
+        if terms:
+            # Russian case matching must also work in databases using the C locale.
+            text = func.lower(
+                func.translate(Post.text, _russian_upper, _russian_upper.lower())
             )
-        rows = await self.session.scalars(
-            query.options(selectinload(Post.photos))
-            .order_by(day.desc(), Post.created_at.desc(), Post.id.desc())
+            query = query.where(
+                *(text.contains(term.lower(), autoescape=True) for term in terms)
+            )
+        if date_from is not None:
+            query = query.where(day >= date_from)
+        if date_to is not None:
+            query = query.where(day <= date_to)
+        if album_id is not None:
+            query = query.where(
+                select(AlbumMembership.post_id)
+                .where(
+                    AlbumMembership.album_id == album_id,
+                    AlbumMembership.post_id == Post.id,
+                )
+                .exists()
+            )
+        rows = await self.session.execute(
+            query.order_by(day.desc(), Post.created_at.desc(), Post.id.desc())
             .limit(limit)
             .offset(offset)
         )
         return list(rows)
 
-    async def save_photo_digests(self, digests: dict[UUID, str]) -> None:
-        for photo_id, digest in sorted(digests.items()):
-            await self.session.execute(
-                update(PostPhoto)
-                .where(PostPhoto.id == photo_id, PostPhoto.sha256.is_(None))
-                .values(sha256=digest)
-                .execution_options(synchronize_session=False)
-            )
-
     async def list_memories(self, day: date, limit: int, offset: int) -> list[Post]:
-        if offset > 2**63 - 1:
-            return []
-        effective_day = func.coalesce(
-            Post.event_date, cast(func.timezone("UTC", Post.created_at), Date)
-        )
+        effective_day = effective_post_date()
         rows = await self.session.scalars(
             select(Post)
             .where(
@@ -128,30 +160,30 @@ class PostsRepository:
         if not post_ids:
             return {}
         rows = await self.session.execute(
-            select(AlbumPost.post_id, Album)
-            .join(Album, Album.id == AlbumPost.album_id)
-            .where(AlbumPost.post_id.in_(post_ids))
+            select(AlbumMembership.post_id, Album)
+            .join(Album, Album.id == AlbumMembership.album_id)
+            .where(AlbumMembership.post_id.in_(post_ids))
         )
         return {post_id: album for post_id, album in rows}
+
+    async def favorite_ids(self, post_ids: list[UUID], reader_id: UUID) -> set[UUID]:
+        if not post_ids:
+            return set()
+        rows = await self.session.scalars(
+            select(PostFavorite.post_id).where(
+                PostFavorite.account_id == reader_id,
+                PostFavorite.post_id.in_(post_ids),
+            )
+        )
+        return set(rows)
 
     async def unread_comments(
         self, post_ids: list[UUID], reader_id: UUID
     ) -> dict[UUID, UUID]:
         if not post_ids:
             return {}
-        newest = (
-            select(PostComment.id)
-            .where(
-                PostComment.post_id == Post.id,
-                PostComment.author_id != reader_id,
-                PostComment.read_by_other.is_(False),
-            )
-            .order_by(PostComment.created_at.desc(), PostComment.id.desc())
-            .limit(1)
-            .scalar_subquery()
-        )
         rows = await self.session.execute(
-            select(Post.id, newest).where(
+            select(Post.id, latest_unread_comment_id(reader_id)).where(
                 Post.id.in_(post_ids), Post.deleted_at.is_(None)
             )
         )
@@ -161,19 +193,10 @@ class PostsRepository:
             if comment_id is not None
         }
 
-    async def list_deleted(self, author_id: UUID, cutoff: datetime) -> list[Post]:
+    async def lock_pending_deletions(self, limit: int) -> list[Post]:
         rows = await self.session.scalars(
             select(Post)
-            .where(Post.author_id == author_id, Post.deleted_at > cutoff)
-            .options(selectinload(Post.photos))
-            .order_by(Post.deleted_at.desc(), Post.id.desc())
-        )
-        return list(rows)
-
-    async def lock_expired(self, cutoff: datetime, limit: int) -> list[Post]:
-        rows = await self.session.scalars(
-            select(Post)
-            .where(Post.deleted_at <= cutoff)
+            .where(Post.deleted_at.is_not(None))
             .options(selectinload(Post.photos))
             .order_by(Post.deleted_at, Post.id)
             .limit(limit)
@@ -197,17 +220,4 @@ class PostsRepository:
             .where(Post.id == post_id)
             .options(selectinload(Post.photos))
             .with_for_update()
-        )
-
-    async def get_visible_photo(
-        self, post_id: UUID, photo_id: UUID
-    ) -> PostPhoto | None:
-        return await self.session.scalar(
-            select(PostPhoto)
-            .join(Post, Post.id == PostPhoto.post_id)
-            .where(
-                PostPhoto.id == photo_id,
-                PostPhoto.post_id == post_id,
-                Post.deleted_at.is_(None),
-            )
         )
