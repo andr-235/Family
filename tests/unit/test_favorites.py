@@ -100,6 +100,8 @@ class FavoritesApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
         assert isinstance(body, dict)
         self.assertEqual([item["id"] for item in body["items"]], [str(self.post.id)])
+        self.assertEqual(body["next_offset"], 1)
+        self.assertIsNone(body["previous_offset"])
         self.assertEqual(
             (await self.call("GET", state))[2],
             [str(self.post.id), str(self.owner_post.id)],
@@ -107,7 +109,13 @@ class FavoritesApiTest(IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("GET", state, bearer="member"))[2], [])
         self.assertEqual(
             (await self.call("GET", bearer="member"))[2],
-            {"items": [], "limit": 20, "offset": 0},
+            {
+                "items": [],
+                "limit": 20,
+                "offset": 0,
+                "next_offset": None,
+                "previous_offset": None,
+            },
         )
         self.assertEqual((await self.call("DELETE", target, bearer="member"))[0], 204)
         self.assertTrue(self.post.pinned)
@@ -127,7 +135,14 @@ class FavoritesApiTest(IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("PUT", target))[0], 404)
         self.assertEqual((await self.call("GET", state))[2], [])
         self.assertEqual(
-            (await self.call("GET"))[2], {"items": [], "limit": 20, "offset": 0}
+            (await self.call("GET"))[2],
+            {
+                "items": [],
+                "limit": 20,
+                "offset": 0,
+                "next_offset": None,
+                "previous_offset": None,
+            },
         )
         self.assertEqual((await self.call("PUT", f"{FAVORITES}/{uuid4()}"))[0], 404)
         self.assertEqual(

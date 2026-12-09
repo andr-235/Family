@@ -1,5 +1,6 @@
 import { api, bearerHeaders } from './client'
 import type { Album } from './albums'
+import type { OffsetPage } from './pagination'
 
 export type Photo = { id: string; position: number; url: string; sha256: string | null; content_type: string }
 export type PostVideo = { id: string; url: string; content_type: string; size_bytes: number; duration_ms: number }
@@ -27,7 +28,7 @@ export type DeletedPost = {
   photo_count: number
 }
 
-export type FeedPage = { items: Post[]; limit: number; offset: number; albums_by_post?: Record<string, Album> }
+type FeedPage = (OffsetPage<Post> | { items: Post[]; next_cursor: string | null }) & { albums_by_post?: Record<string, Album> }
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
@@ -36,14 +37,21 @@ function postPath(postId: string) {
   return `/posts/${postId}`
 }
 
-export async function getPosts(token: string, offset: number, signal: AbortSignal, { pinFirst = false, archive = false, archiveMonth = '' } = {}) {
+export async function getPosts(token: string, offset: number | null, signal: AbortSignal, { archive = false, archiveMonth = '', cursor }: { archive?: boolean; archiveMonth?: string; cursor?: string | null } = {}) {
   const { data } = await api.get<FeedPage>('/posts', {
-    params: { limit: 20, offset, pin_first: pinFirst || undefined, archive: archive || undefined, archive_month: archiveMonth || undefined },
+    params: {
+      offset: offset ?? undefined,
+      pagination: cursor === undefined ? undefined : 'cursor', cursor: cursor ?? undefined,
+      archive: archive || undefined, archive_month: archiveMonth || undefined,
+    },
     headers: bearerHeaders(token),
     signal,
   })
   const albums = data.albums_by_post
-  return albums ? { ...data, items: data.items.map((post) => ({ ...post, album: albums[post.id] })) } : data
+  return {
+    items: albums ? data.items.map((post) => ({ ...post, album: albums[post.id] })) : data.items,
+    next: 'next_cursor' in data ? data.next_cursor : data.next_offset,
+  }
 }
 
 export async function getPost(token: string, postId: string, signal: AbortSignal) {
@@ -182,12 +190,13 @@ export async function updatePost(
   }
   if (video) form.append('video', video)
   else if (video === null) form.append('remove_video', 'true')
-  await api.patch(postPath(postId), form, {
+  const { data } = await api.patch<Post>(postPath(postId), form, {
     headers: bearerHeaders(token),
     timeout: 120_000,
     signal,
     onUploadProgress: onUploadProgress && (({ loaded, total }) => onUploadProgress(loaded, total)),
   })
+  return data
 }
 
 export async function setPostPin(token: string, postId: string, enabled: boolean, signal: AbortSignal) {

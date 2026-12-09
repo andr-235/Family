@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictInt, TypeAdapter
 
 from app.schemas.albums import AlbumResponse
+from app.schemas.pagination import OffsetPage
 
 
 class ExistingPhoto(BaseModel):
@@ -51,13 +52,18 @@ class PostResponse(BaseModel):
     unread_comment_id: UUID | None = None
 
 
-class FeedResponse(BaseModel):
+class FeedResponse(OffsetPage):
     items: list[PostResponse]
-    limit: int
-    offset: int
 
 
 class FeedWithAlbumsResponse(FeedResponse):
+    albums_by_post: dict[UUID, AlbumResponse] | None = None
+
+
+class CursorFeedResponse(BaseModel):
+    items: list[PostResponse]
+    limit: int
+    next_cursor: str | None
     albums_by_post: dict[UUID, AlbumResponse] | None = None
 
 

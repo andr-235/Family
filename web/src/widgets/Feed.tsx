@@ -1,5 +1,5 @@
-import { Bookmark, FolderOpen, Pin, Search } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowUp, Bookmark, FolderOpen, Pin, Search } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { Account } from '../api/auth'
 import type { Post } from '../api/posts'
 import { Button } from '../components/Button'
@@ -17,14 +17,28 @@ type Props = {
   account: Account
   onNewPost: () => void
   onEdit: (post: Post) => void
-  onOpenAlbum: (albumId: string) => void
+  onOpenAlbum: (albumId: string, postId: string) => void
+  active?: boolean
+  updatedPost?: Post
+  onUpdateApplied?: () => void
   onSearch: () => void
 }
 
-export function Feed({ token, account, onNewPost, onEdit, onOpenAlbum, onSearch }: Props) {
+export function Feed({ token, account, onNewPost, onEdit, onOpenAlbum, onSearch, active = true, updatedPost, onUpdateApplied }: Props) {
   const [albumPostId, setAlbumPostId] = useState<string | null>(null)
-  const { replacePost, posts, status, hasMore, showMore, retry, remove, deletingId, togglePin, pinning } = useFeed(token)
+  const { replacePost, posts, status, hasMore, showMore, retry, remove, deletingId, togglePin, pinning,
+    hasLoaded, moreFailed, loadingMore, newPosts, showNewPosts } = useFeed(token, active)
   const favorites = useFavoriteFlags(token, posts)
+  const appliedEdit = useRef<Post | undefined>(undefined)
+
+  useEffect(() => {
+    if (!updatedPost || updatedPost === appliedEdit.current) return
+    const previous = posts.find((post) => post.id === updatedPost.id)
+    if (!previous) return
+    appliedEdit.current = updatedPost
+    replacePost(updatedPost.id, { ...updatedPost, album: previous.album })
+    onUpdateApplied?.()
+  }, [updatedPost, posts, replacePost, onUpdateApplied])
 
   return (
     <main className="feed" aria-label="Семейная лента">
@@ -33,18 +47,21 @@ export function Feed({ token, account, onNewPost, onEdit, onOpenAlbum, onSearch 
           <Search size={22} aria-hidden="true" />
         </Button>
       } />
+      {newPosts && <div className="feed-new-posts">
+        <Button type="button" onClick={showNewPosts}><ArrowUp size={16} aria-hidden="true" /> Новые записи</Button>
+      </div>}
       {posts.map((post) => {
         const own = post.author_id === account.id
         const album = post.album
         return (
-          <PostCard key={post.id} post={post} token={token} accountId={account.id} author={own ? account.login : 'Участник семьи'}
+          <PostCard key={post.id} post={post} feedPreview token={token} accountId={account.id} author={own ? account.login : 'Участник семьи'}
             label={<div className="feed-labels">
               {post.pinned && <span className="feed-pin"><Pin size={14} aria-hidden="true" /> Закреплено</span>}
-              {album && <Button variant="plain" className="feed-album" onClick={() => onOpenAlbum(album.id)}>
+              {album && <Button variant="plain" className="feed-album" onClick={() => onOpenAlbum(album.id, post.id)}>
                 <FolderOpen size={15} aria-hidden="true" /> {album.name}
               </Button>}
             </div>}
-            actions={<PostActions busy={deletingId !== null || pinning} deleting={deletingId === post.id}
+            actions={<PostActions postId={post.id} busy={deletingId !== null || pinning} deleting={deletingId === post.id}
               pinned={post.pinned} onPin={() => void togglePin(post.id, post.pinned)}
               favorite={favorites.savedIds
                 ? <PostFavoriteAction token={token} postId={post.id} saved={favorites.savedIds.has(post.id)}
@@ -64,11 +81,20 @@ export function Feed({ token, account, onNewPost, onEdit, onOpenAlbum, onSearch 
           const post = posts.find((item) => item.id === albumPostId)
           if (post) replacePost(post.id, { ...post, album })
         }} />}
-      <div className="feed-state" aria-busy={status === 'loading'}>
-        {status === 'loading' && <p role="status">Загружаем записи…</p>}
+      <div className="feed-state">
+        {!hasLoaded && status === 'loading' && (
+          <div className="feed-loading" role="status" aria-label="Загружаем записи…">
+            {[0, 1].map((item) => <div key={item} className="feed-skeleton" aria-hidden="true">
+              <div className="feed-skeleton-meta"><span /><span /></div>
+              <div className="feed-skeleton-photo" />
+              <div className="feed-skeleton-caption" />
+            </div>)}
+          </div>
+        )}
+        {loadingMore && <p role="status">Загружаем ещё записи…</p>}
         {status === 'error' && (
           <>
-            <p role="alert">Не удалось загрузить ленту.</p>
+            <p role="alert">{moreFailed ? 'Не удалось загрузить следующие записи.' : 'Не удалось загрузить ленту.'}</p>
             <Button onClick={retry}>Повторить</Button>
           </>
         )}

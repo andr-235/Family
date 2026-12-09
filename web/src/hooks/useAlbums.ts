@@ -73,7 +73,7 @@ export function useAlbums(token: string) {
 }
 
 export function useAlbumPosts(token: string, albumId: string) {
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState<number | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [page, setPage] = useState<Awaited<ReturnType<typeof getAlbumPosts>> | 'error' | null>(null)
 
@@ -94,9 +94,9 @@ export function useAlbumPosts(token: string, albumId: string) {
   }
 
   return {
-    page, offset,
-    previous: () => { if (page && page !== 'error') show(Math.max(0, offset - page.limit)) },
-    next: () => { if (page && page !== 'error') show(offset + page.limit) },
+    page,
+    previous: () => { if (page && page !== 'error' && typeof page.previous_offset === 'number') show(page.previous_offset) },
+    next: () => { if (page && page !== 'error' && typeof page.next_offset === 'number') show(page.next_offset) },
     retry: () => { setPage(null); setAttempt(attempt + 1) },
   }
 }

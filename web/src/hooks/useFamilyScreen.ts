@@ -1,16 +1,48 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Post } from '../api/posts'
 import type { FamilyScreen } from '../components/BottomNav'
 
-type Screen = { name: FamilyScreen | 'security' | 'whats-new' | 'memories' | 'deleted' | 'archive' | 'favorites' | 'search' | 'storage' } | { name: 'albums'; albumId?: string } | { name: 'edit'; post: Post }
+type Screen = { name: FamilyScreen | 'security' | 'whats-new' | 'memories' | 'deleted' | 'archive' | 'favorites' | 'search' | 'storage' }
+  | { name: 'albums'; albumId?: string }
+  | { name: 'edit'; post: Post }
+  | { name: 'linked-post'; postId: string }
 
-export function useFamilyScreen() {
-  const [screen, setScreen] = useState<Screen>({ name: 'feed' })
+type FeedPosition = { postId: string; top: number; scrollY: number; focus?: HTMLElement }
 
-  function show(next: Screen) {
+function findFeedCard(postId: string) {
+  return document.querySelector<HTMLElement>(`.feed [data-post-id="${CSS.escape(postId)}"]`)
+}
+
+export function useFamilyScreen(linkedPostId?: string) {
+  const [screen, setScreen] = useState<Screen>(() =>
+    linkedPostId ? { name: 'linked-post', postId: linkedPostId } : { name: 'feed' })
+  const position = useRef<FeedPosition | null>(null)
+
+  useLayoutEffect(() => {
+    const saved = screen.name === 'feed' ? position.current : null
+    if (!saved) {
+      window.scrollTo(0, 0)
+      return
+    }
+    position.current = null
+    const card = findFeedCard(saved.postId)
+    window.scrollTo(0, card ? window.scrollY + card.getBoundingClientRect().top - saved.top : saved.scrollY)
+    if (saved.focus?.isConnected) saved.focus.focus({ preventScroll: true })
+  }, [screen])
+
+  function show(next: Screen, returnPostId?: string) {
     if (next.name === screen.name) return
+    if (screen.name === 'feed' && returnPostId) {
+      const card = findFeedCard(returnPostId)
+      const focus = document.activeElement
+      position.current = {
+        postId: returnPostId, top: card?.getBoundingClientRect().top ?? 0, scrollY: window.scrollY,
+        focus: focus instanceof HTMLElement && card?.contains(focus) ? focus : undefined,
+      }
+    } else if (next.name !== 'feed') {
+      position.current = null
+    }
     setScreen(next)
-    window.scrollTo(0, 0)
   }
 
   return {
@@ -21,7 +53,7 @@ export function useFamilyScreen() {
     openProfile: () => show({ name: 'profile' }),
     openArchive: () => show({ name: 'archive' }),
     openAlbums: () => show({ name: 'albums' }),
-    openAlbumFromFeed: (albumId: string) => show({ name: 'albums', albumId }),
+    openAlbumFromFeed: (albumId: string, postId: string) => show({ name: 'albums', albumId }, postId),
     openDeleted: () => show({ name: 'deleted' }),
     openMemories: () => show({ name: 'memories' }),
     openWhatsNew: () => show({ name: 'whats-new' }),
@@ -29,6 +61,6 @@ export function useFamilyScreen() {
     openSecurity: () => show({ name: 'security' }),
     openSearch: () => show({ name: 'search' }),
     openStorage: () => show({ name: 'storage' }),
-    editPost: (post: Post) => show({ name: 'edit', post }),
+    editPost: (post: Post) => show({ name: 'edit', post }, post.id),
   }
 }

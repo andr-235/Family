@@ -18,9 +18,9 @@ function asPostChoice(post: AlbumCandidate, albumId: string): AlbumChoice {
 
 export function useAlbumContents(albumId: string, token: string, mode: 'add' | 'cover', onSaved: () => void) {
   const pending = useRef<AbortController | null>(null)
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState<number | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [page, setPage] = useState<{ choices: AlbumChoice[]; limit: number; more: boolean } | 'error' | null>(null)
+  const [page, setPage] = useState<{ choices: AlbumChoice[]; next_offset: number | null; previous_offset: number | null } | 'error' | null>(null)
   const [chosenCover, setChosenCover] = useState<string | null | undefined>(undefined)
   const [postIds, setPostIds] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
@@ -29,14 +29,14 @@ export function useAlbumContents(albumId: string, token: string, mode: 'add' | '
   useEffect(() => {
     const controller = new AbortController()
     const result = mode === 'add'
-      ? getAlbumCandidates(token, albumId, offset, controller.signal).then(({ items, limit }) => ({
-        choices: items.map((item) => asPostChoice(item, albumId)), limit, more: items.length === limit,
+      ? getAlbumCandidates(token, albumId, offset, controller.signal).then(({ items, next_offset, previous_offset }) => ({
+        choices: items.map((item) => asPostChoice(item, albumId)), next_offset, previous_offset,
       }))
-      : getAlbumPosts(token, albumId, offset, controller.signal).then(({ items, limit }) => ({
+      : getAlbumPosts(token, albumId, offset, controller.signal).then(({ items, next_offset, previous_offset }) => ({
         choices: items.flatMap((post) => post.photos.map((photo) => ({
           id: photo.id, label: `${post.text?.trim()?.slice(0, 60) || dateTime.format(new Date(post.created_at))} · фото ${photo.position}`,
           cover: { post_id: post.id, photo_id: photo.id },
-        }))), limit, more: items.length === limit,
+        }))), next_offset, previous_offset,
       }))
     void result.then((data) => {
       if (!controller.signal.aborted) setPage(data)
@@ -46,7 +46,8 @@ export function useAlbumContents(albumId: string, token: string, mode: 'add' | '
     return () => controller.abort()
   }, [token, albumId, offset, mode, attempt])
 
-  function show(next: number) {
+  function show(next: number | null) {
+    if (typeof next !== 'number') return
     setPage(null)
     setOffset(next)
   }
@@ -79,5 +80,5 @@ export function useAlbumContents(albumId: string, token: string, mode: 'add' | '
     }
   }
 
-  return { offset, setAttempt, page, setPage, chosenCover, setChosenCover, postIds, setPostIds, saving, show, save }
+  return { setAttempt, page, setPage, chosenCover, setChosenCover, postIds, setPostIds, saving, show, save }
 }

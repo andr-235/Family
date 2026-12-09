@@ -22,7 +22,7 @@ type AlbumPostsProps = Props & {
 }
 
 function AlbumPosts({ token, account, album, onBack, initialAlbumId, saving, onRename, onRemove, onRefresh }: AlbumPostsProps) {
-  const { page, offset, previous, next, retry } = useAlbumPosts(token, album.id)
+  const { page, previous, next, retry } = useAlbumPosts(token, album.id)
   const [action, setAction] = useState<'rename' | 'delete' | 'cover' | 'add' | null>(null)
 
   return (
@@ -57,11 +57,11 @@ function AlbumPosts({ token, account, album, onBack, initialAlbumId, saving, onR
         {page.items.map((post) => <PostCard key={post.id} post={post} token={token}
           accountId={account.id} author={post.author_id === account.id ? account.login : 'Участник семьи'} />)}
         {page.items.length === 0 && <p className="albums-state">
-          {offset ? 'Других записей нет.' : 'Альбом пуст. Добавь свои записи кнопкой выше.'}
+          {typeof page.previous_offset === 'number' ? 'Других записей нет.' : 'Альбом пуст. Добавь свои записи кнопкой выше.'}
         </p>}
         <div className="albums-pages">
-          {offset > 0 && <Button variant="plain" className="family-profile-link" onClick={previous}>Назад</Button>}
-          {page.items.length === page.limit && <Button variant="plain" className="family-profile-link" onClick={next}>Дальше</Button>}
+          {typeof page.previous_offset === 'number' && <Button variant="plain" className="family-profile-link" onClick={previous}>Назад</Button>}
+          {typeof page.next_offset === 'number' && <Button variant="plain" className="family-profile-link" onClick={next}>Дальше</Button>}
         </div>
       </>}
     </main>

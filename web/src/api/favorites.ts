@@ -1,11 +1,11 @@
 import { api, bearerHeaders } from './client'
 import type { Post } from './posts'
 
-type FavoritesPage = { items: Post[]; limit: number; offset: number }
+import type { OffsetPage } from './pagination'
 
-export async function getFavoritePosts(token: string, offset: number, signal: AbortSignal) {
-  const { data } = await api.get<FavoritesPage>('/me/favorites', {
-    params: { limit: 20, offset },
+export async function getFavoritePosts(token: string, offset: number | null, signal: AbortSignal) {
+  const { data } = await api.get<OffsetPage<Post>>('/me/favorites', {
+    params: { offset: offset ?? undefined },
     headers: bearerHeaders(token),
     signal,
   })

@@ -11,6 +11,11 @@ function readInvitation() {
   return { token: new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '' }
 }
 
+function readLinkedPost() {
+  const match = /^\/posts\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\/?$/i.exec(window.location.pathname)
+  return match?.[1]
+}
+
 export default function App() {
   const signedIn = useAuthStore((state) => state.signedIn)
   const busy = useAuthStore((state) => state.busy)
@@ -46,7 +51,8 @@ export default function App() {
   return (
     <Suspense fallback={<main className="family-loading" role="status">Открываем семейную ленту…</main>}>
       <SignedInFamily key={account.id + ':' + session.expires_at}
-        session={session} account={account} busy={busy} onLogout={() => void logout()} />
+        session={session} account={account} busy={busy} linkedPostId={readLinkedPost()}
+        onLogout={() => void logout()} />
     </Suspense>
   )
 }

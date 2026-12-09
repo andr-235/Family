@@ -36,3 +36,31 @@
 }
 .feed-album:is(:hover, :focus-visible) { color: var(--ink); }
 .feed-album svg { flex: none; }
+
+.feed-new-posts {
+  position: sticky;
+  top: max(12px, env(safe-area-inset-top));
+  z-index: 3;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.feed-new-posts button {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+}
+
+.feed-loading { display: grid; gap: 24px; }
+.feed-skeleton { display: grid; gap: 12px; }
+.feed-skeleton-meta { display: flex; align-items: center; gap: 10px; }
+.feed-skeleton-meta span,
+.feed-skeleton-photo,
+.feed-skeleton-caption { background: #d5c6e817; border-radius: 12px; }
+.feed-skeleton-meta span:first-child { width: 36px; height: 36px; border-radius: 50%; }
+.feed-skeleton-meta span:last-child { width: 32%; height: 14px; }
+.feed-skeleton-photo { aspect-ratio: 4 / 3; }
+.feed-skeleton-caption { width: 58%; height: 16px; }

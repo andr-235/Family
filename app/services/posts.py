@@ -23,6 +23,7 @@ from app.services.errors import (
     PostNotFoundError,
     PostRestoreExpiredError,
 )
+from app.services.feed_cursor import FeedCursor
 
 MAX_PHOTOS = 10
 RESTORE_WINDOW = timedelta(days=7)
@@ -43,6 +44,37 @@ class PostsService:
         self, limit: int, offset: int, *, pin_first: bool = False
     ) -> list[Post]:
         return await self.posts.list_visible(limit, offset, pin_first=pin_first)
+
+    async def list_cursor(
+        self, limit: int, token: str | None
+    ) -> tuple[list[Post], str | None]:
+        try:
+            cursor = (
+                FeedCursor.decode(token)
+                if token is not None
+                else FeedCursor(snapshot=datetime.now(UTC))
+            )
+        except ValueError:
+            raise InvalidPostError("Некорректный курсор ленты.") from None
+
+        rows = await self.posts.list_visible_cursor(
+            limit + 1,
+            snapshot=cursor.snapshot,
+            after=cursor.after,
+            pinned_id=cursor.pinned_id,
+            first=token is None,
+        )
+        posts = rows[:limit]
+        if len(rows) <= limit:
+            return posts, None
+
+        # A pin can change between requests: exclude only the row already promoted.
+        if token is None and posts[0].pinned:
+            cursor.pinned_id = posts[0].id
+        last = posts[-1]
+        if last.id != cursor.pinned_id:
+            cursor.after = (last.created_at.astimezone(UTC), last.id)
+        return posts, cursor.encode()
 
     async def archive(
         self, limit: int, offset: int, *, month: str | None = None

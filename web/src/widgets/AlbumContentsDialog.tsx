@@ -21,7 +21,7 @@ function ChoicePhoto({ token, cover }: { token: string; cover: NonNullable<Album
 
 export function AlbumContentsDialog({ albumId, token, mode, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const { offset, setAttempt, page, setPage, chosenCover, setChosenCover, postIds, setPostIds, saving, show, save } =
+  const { setAttempt, page, setPage, chosenCover, setChosenCover, postIds, setPostIds, saving, show, save } =
     useAlbumContents(albumId, token, mode, () => { dialog.current?.close(); onSaved() })
   const title = mode === 'cover' ? 'Обложка альбома' : 'Добавить записи'
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -53,8 +53,8 @@ export function AlbumContentsDialog({ albumId, token, mode, onClose, onSaved }: 
             <span>{label}{note && <small>{note}</small>}</span>
           </label>)}
           <div className="albums-pages">
-            {offset > 0 && <Button variant="plain" onClick={() => show(Math.max(0, offset - page.limit))}>Назад</Button>}
-            {page.more && <Button variant="plain" onClick={() => show(offset + page.limit)}>Дальше</Button>}
+            {typeof page.previous_offset === 'number' && <Button variant="plain" onClick={() => show(page.previous_offset)}>Назад</Button>}
+            {typeof page.next_offset === 'number' && <Button variant="plain" onClick={() => show(page.next_offset)}>Дальше</Button>}
           </div>
         </>}
       </fieldset>

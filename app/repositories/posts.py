@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import Date, cast, func, select, update
+from sqlalchemy import Date, cast, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,6 +33,30 @@ class PostsRepository:
             .order_by(*order)
             .limit(limit)
             .offset(offset)
+        )
+        return list(rows)
+
+    async def list_visible_cursor(
+        self,
+        limit: int,
+        *,
+        snapshot: datetime,
+        after: tuple[datetime, UUID] | None,
+        pinned_id: UUID | None,
+        first: bool,
+    ) -> list[Post]:
+        query = select(Post).where(
+            Post.deleted_at.is_(None), Post.created_at <= snapshot
+        )
+        order = (Post.created_at.desc(), Post.id.desc())
+        if first:
+            order = (Post.pinned.desc(), *order)
+        if pinned_id is not None:
+            query = query.where(Post.id != pinned_id)
+        if after is not None:
+            query = query.where(tuple_(Post.created_at, Post.id) < tuple_(*after))
+        rows = await self.session.scalars(
+            query.options(selectinload(Post.photos)).order_by(*order).limit(limit)
         )
         return list(rows)
 

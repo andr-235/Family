@@ -1,0 +1,17 @@
+.post-caption-toggle {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #d3b9eb;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.post-caption-toggle:is(:hover, :focus-visible) { color: var(--ink); }
+
+.post-event-date {
+  margin: 0 4px 10px;
+  color: #bfb6c8;
+  font-size: .8125rem;
+}

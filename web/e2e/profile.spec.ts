@@ -43,7 +43,7 @@ async function openProfile(page: Page, role: 'owner' | 'member', joined: boolean
       return route.fulfill({ contentType: 'image/jpeg', body: jpeg })
     }
     if (path === '/api/v1/posts') {
-      return route.fulfill({ json: { items: [], limit: 20, offset: 0 } })
+      return route.fulfill({ json: { items: [], limit: 20, next_cursor: null } })
     }
     if (path === '/api/v1/storage/usage') {
       storageRequests++
