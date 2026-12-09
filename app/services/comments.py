@@ -26,14 +26,27 @@ class CommentsService:
             await self._require_visible_post(post_id)
             return await self.comments.list(post_id)
 
-    async def create(self, post_id: UUID, author_id: UUID, text: str) -> PostComment:
+    async def create(
+        self,
+        post_id: UUID,
+        author_id: UUID,
+        text: str,
+        *,
+        reply_to_id: UUID | None = None,
+    ) -> PostComment:
         async with self.begin():
             await self._require_visible_post(post_id)
+            if (
+                reply_to_id is not None
+                and await self.comments.get(post_id, reply_to_id) is None
+            ):
+                raise CommentNotFoundError
             comment = PostComment(
                 id=uuid4(),
                 post_id=post_id,
                 author_id=author_id,
                 text=text,
+                reply_to_id=reply_to_id,
                 created_at=datetime.now(UTC),
             )
             self.comments.add(comment)

@@ -3,12 +3,15 @@ import json
 import os
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
-from io import StringIO
+from io import BytesIO, StringIO
+from pathlib import Path
+from subprocess import run
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
+from zipfile import ZipFile
 
 from sqlalchemy import select, update
 
@@ -48,9 +51,69 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         await self._check_login_limit()
         owner_id = await self._check_sessions(owner)
         member = await self._invite_member(owner)
+        await self._check_profiles(owner, owner_id, member)
         await self._check_posts(owner, owner_id, member)
         await self._check_archive(owner, member)
         await self._check_albums(owner, member)
+        await self._check_video(owner, member)
+
+    async def _check_video(self, owner: str, member: str) -> None:
+        with TemporaryDirectory() as folder:
+            fixture = Path(folder) / "short.mp4"
+            run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=red:s=64x64:r=10:d=1",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    str(fixture),
+                ],
+                check=True,
+                timeout=20,
+            )
+            original = fixture.read_bytes()
+
+        status, _, post = await request(
+            app, "POST", POSTS, bearer=owner, form=[("video", original)]
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(post, dict)
+        item = post["video"]
+        assert isinstance(item, dict)
+        self.assertEqual(item["content_type"], "video/mp4")
+        self.assertEqual(item["size_bytes"], len(original))
+        self.assertEqual(item["duration_ms"], 1000)
+        url = item["url"]
+        await self._status(401, "GET", url)
+        status, headers, chunk = await request(
+            app, "GET", url, bearer=member, extra_headers=((b"range", b"bytes=0-31"),)
+        )
+        self.assertEqual((status, chunk), (206, original[:32]))
+        self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+
+        post_url = f"{POSTS}/{post['id']}"
+        await self._status(204, "DELETE", post_url, bearer=owner)
+        await self._status(404, "GET", url, bearer=member)
+        await self._status(200, "POST", f"{post_url}/restore", bearer=owner)
+        status, _, video = await request(app, "GET", url, bearer=member)
+        self.assertEqual((status, video), (200, original))
+
+        status, _, data = await request(
+            app, "GET", f"{PREFIX}/export.zip", bearer=owner
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(data, bytes)
+        with ZipFile(BytesIO(data)) as archive:
+            self.assertEqual(archive.read(f"posts/{post['id']}/video.mp4"), original)
 
     async def test_cors_preflight(self) -> None:
         for origin, expected in ((ORIGIN, 200), ("https://other.example", 400)):
@@ -211,6 +274,62 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         await self._status(403, "POST", INVITES, bearer=member)
         await self._status(409, "POST", INVITES, bearer=owner)
         return member
+
+    async def _check_profiles(self, owner: str, owner_id: str, member: str) -> None:
+        seen = f"{PREFIX}/profiles"
+        name = f"{PREFIX}/me/profile"
+        avatar_upload = f"{PREFIX}/me/avatar"
+        await self._status(401, "GET", seen)
+        await self._status(
+            204,
+            "PATCH",
+            name,
+            bearer=owner,
+            payload={"display_name": "Тестовый профиль"},
+        )
+
+        async def profile_for() -> dict:
+            status, _, profiles = await request(app, "GET", seen, bearer=member)
+            self.assertEqual(status, 200)
+            assert isinstance(profiles, list)
+            return next(profile for profile in profiles if profile["id"] == owner_id)
+
+        self.assertEqual((await profile_for())["display_name"], "Тестовый профиль")
+        status, _, _ = await request(
+            app, "PUT", avatar_upload, bearer=owner, raw_body=png("teal")
+        )
+        self.assertEqual(status, 204)
+        revision = (await profile_for())["avatar_revision"]
+        self.assertIsNotNone(revision)
+        avatar = f"{seen}/{owner_id}/avatar/{revision}"
+        await self._status(401, "GET", avatar)
+        status, headers, body = await request(app, "GET", avatar, bearer=member)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+        self.assertEqual(headers.get(b"content-type"), b"image/jpeg")
+        assert isinstance(body, bytes)
+        self.assertTrue(body.startswith(b"\xff\xd8"))
+
+        status, _, _ = await request(
+            app, "PUT", avatar_upload, bearer=owner, raw_body=png("yellow")
+        )
+        self.assertEqual(status, 204)
+        current_revision = (await profile_for())["avatar_revision"]
+        self.assertNotEqual(current_revision, revision)
+        await self._status(404, "GET", avatar, bearer=member)
+        await self._status(204, "DELETE", avatar_upload, bearer=owner)
+        self.assertIsNone((await profile_for())["avatar_revision"])
+        await self._status(
+            404, "GET", f"{seen}/{owner_id}/avatar/{current_revision}", bearer=member
+        )
+        await self._status(
+            204, "PATCH", name, bearer=owner, payload={"display_name": None}
+        )
+        self.assertEqual((await profile_for())["display_name"], "owner")
+        status, _, current = await request(app, "GET", f"{PREFIX}/me", bearer=owner)
+        self.assertEqual(status, 200)
+        assert isinstance(current, dict)
+        self.assertEqual(current["login"], "owner")
 
     async def _check_posts(self, owner: str, owner_id: str, member: str) -> None:
         red, blue = png("red"), png("blue")
@@ -671,6 +790,34 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
                 "photo_id": older["photos"][0]["id"],
             },
         )
+        status, _, album_zip = await request(
+            app, "GET", f"{album_url}/photos.zip", bearer=member
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(album_zip, bytes)
+        with ZipFile(BytesIO(album_zip)) as archive:
+            self.assertEqual(
+                set(archive.namelist()), {"photo-001.png", "photo-002.png"}
+            )
+            self.assertEqual(archive.read("photo-001.png"), png("red"))
+            self.assertEqual(archive.read("photo-002.png"), png("green"))
+
+        export_url = f"{PREFIX}/export.zip"
+        await self._status(403, "GET", export_url, bearer=member)
+        status, _, family_zip = await request(app, "GET", export_url, bearer=owner)
+        self.assertEqual(status, 200)
+        assert isinstance(family_zip, bytes)
+        with ZipFile(BytesIO(family_zip)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            records = {record["id"]: record for record in manifest["posts"]}
+            self.assertNotIn(newer["id"], records)
+            exported = records[older["id"]]
+            self.assertEqual(exported["album_id"], album_id)
+            photo_paths = [attachment["path"] for attachment in exported["attachments"]]
+            self.assertEqual(
+                [archive.read(path) for path in photo_paths], [png("red"), png("green")]
+            )
+
         status, _, renamed = await request(
             app, "PATCH", album_url, bearer=member, payload={"name": " Новый альбом "}
         )

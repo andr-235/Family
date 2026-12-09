@@ -4,6 +4,11 @@ from fastapi.responses import JSONResponse
 
 from app.api.headers import PRIVATE_NO_STORE
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoTooLargeError
+from app.infrastructure.video_storage import (
+    InvalidVideoError,
+    VideoTooLargeError,
+    VideoTooLongError,
+)
 from app.services.errors import (
     AlbumAssignmentConflictError,
     AlbumCoverUnavailableError,
@@ -44,6 +49,9 @@ _post_errors = {
     PostRestoreExpiredError: (410, "Срок восстановления истёк."),
     PhotoTooLargeError: (413, "Фото больше 20 МБ."),
     InvalidPhotoError: (415, "Неподдерживаемое или повреждённое изображение."),
+    VideoTooLargeError: (413, "Видео больше 20 МБ."),
+    VideoTooLongError: (422, "Видео длиннее 30 секунд."),
+    InvalidVideoError: (415, "Неподдерживаемое или повреждённое видео."),
 }
 
 

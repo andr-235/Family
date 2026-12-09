@@ -61,6 +61,34 @@ class InvitationsIntegrationTest(IsolatedAsyncioTestCase):
                 self.assertIsNone(await auth.current_account(result[0]))
                 self.assertIsNotNone(await auth.current_account(second[0]))
 
+                current_token = second[0]
+                third = await auth.login("owner", password)
+                assert third is not None
+                third_token = third[0]
+                initial = await auth.active_sessions(current_token)
+                assert initial is not None
+                self.assertEqual(len(initial[1]), 2)
+                self.assertTrue(await auth.revoke_other_sessions(current_token))
+                self.assertIsNone(await auth.current_account(third_token))
+                self.assertIsNotNone(await auth.current_account(current_token))
+
+                other_device = await auth.login("owner", password)
+                assert other_device is not None
+                new_password = "disposable-ci-updated-password"
+                self.assertEqual(
+                    await auth.change_password(current_token, "wrong", new_password),
+                    "wrong_password",
+                )
+                self.assertIsNotNone(await auth.current_account(other_device[0]))
+                self.assertEqual(
+                    await auth.change_password(current_token, password, new_password),
+                    "changed",
+                )
+                self.assertIsNone(await auth.current_account(other_device[0]))
+                self.assertIsNotNone(await auth.current_account(current_token))
+                self.assertIsNone(await auth.login("owner", password))
+                self.assertIsNotNone(await auth.login("owner", new_password))
+
                 service = invitations_service(session)
                 expired, _ = await service.issue(owner)
                 now = datetime.now(UTC)

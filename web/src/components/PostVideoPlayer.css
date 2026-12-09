@@ -1,0 +1,22 @@
+.post-video-player {
+  display: block;
+  width: 100%;
+  max-height: 65svh;
+  background: #08090d;
+  border-radius: 0.75rem;
+  object-fit: contain;
+}
+
+.post-video-placeholder {
+  display: flex;
+  min-height: 4rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.post-video-placeholder button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}

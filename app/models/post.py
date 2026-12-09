@@ -1,7 +1,16 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, Text, false
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -25,6 +34,10 @@ class Post(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pinned: Mapped[bool] = mapped_column(default=False, server_default=false())
+    video_key: Mapped[UUID | None]
+    video_content_type: Mapped[str | None] = mapped_column(String(10))
+    video_size_bytes: Mapped[int | None]
+    video_duration_ms: Mapped[int | None]
     photos: Mapped[list[PostPhoto]] = relationship(
         cascade="all, delete-orphan",
         order_by="PostPhoto.position",

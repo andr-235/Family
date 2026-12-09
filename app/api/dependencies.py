@@ -15,6 +15,7 @@ from app.repositories.comments import CommentsRepository
 from app.repositories.favorites import FavoritesRepository
 from app.repositories.invitations import InvitationsRepository
 from app.repositories.posts import PostsRepository
+from app.repositories.profiles import ProfilesRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.albums import AlbumsService
 from app.services.auth import AuthService
@@ -22,6 +23,7 @@ from app.services.comments import CommentsService
 from app.services.favorites import FavoritesService
 from app.services.invitations import InvitationsService
 from app.services.posts import PostsService
+from app.services.profiles import ProfilesService
 
 BearerCredentials = Annotated[HTTPAuthorizationCredentials, Depends(HTTPBearer())]
 
@@ -116,6 +118,13 @@ async def get_favorites_service(session: DbSessionDep) -> FavoritesService:
 
 
 FavoritesServiceDep = Annotated[FavoritesService, Depends(get_favorites_service)]
+
+
+async def get_profiles_service(session: DbSessionDep) -> ProfilesService:
+    return ProfilesService(ProfilesRepository(session), session.begin)
+
+
+ProfilesServiceDep = Annotated[ProfilesService, Depends(get_profiles_service)]
 
 
 async def get_comments_service(session: DbSessionDep) -> CommentsService:

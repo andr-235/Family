@@ -165,6 +165,7 @@ class ApiTest(IsolatedAsyncioTestCase):
             author_id=self.account.id,
             text="Hello",
             created_at=datetime.now(UTC),
+            reply_to_id=None,
         )
         self.assertEqual((await request(app, "GET", path))[0], 401)
         service.list.assert_not_awaited()
@@ -188,7 +189,9 @@ class ApiTest(IsolatedAsyncioTestCase):
             app, "POST", path, bearer="session", payload={"text": " Hello "}
         )
         self.assertEqual(status, 201)
-        service.create.assert_awaited_once_with(post_id, self.account.id, "Hello")
+        service.create.assert_awaited_once_with(
+            post_id, self.account.id, "Hello", reply_to_id=None
+        )
 
         edit_path = f"{path}/{comment_id}"
         self.assertEqual(

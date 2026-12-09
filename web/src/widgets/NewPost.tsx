@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ImagePlus, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ImagePlus, Video, X } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import * as m from 'motion/react-m'
 import type { Post } from '../api/posts'
@@ -14,11 +14,11 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
   const reduceMotion = useReducedMotion()
   const {
     photos, text, eventDate, changeEventDate, busy, canPublish, draftStatus, loadingDraft, discardDraft,
-    upload, submitError,
+    video, chooseVideo, removeVideo, upload, submitError,
     addPhotos, removePhoto, movePhoto, changeText, publish,
   } = useNewPost(token, accountId, onPublished, post)
-  const uploadLabel = upload === 'processing' ? 'Фото отправлены. Ждём ответа…' : 'Загружаем фото…'
-  const hasDraft = !post && (text.length > 0 || photos.length > 0 || eventDate !== '')
+  const uploadLabel = upload === 'processing' ? 'Файлы отправлены. Ждём ответа…' : 'Загружаем файлы…'
+  const hasDraft = !post && (text.length > 0 || photos.length > 0 || video || eventDate !== '')
 
   return (
     <main>
@@ -63,6 +63,22 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
           <ImagePlus aria-hidden="true" size={21} />
           Добавить фото
         </label>
+        <div className="new-post-video">
+          <label className="new-post-picker" data-disabled={busy}>
+            <input className="sr-only" type="file" accept="video/mp4,video/webm,.mp4,.webm"
+              disabled={busy} onChange={chooseVideo} />
+            <Video aria-hidden="true" size={21} />
+            {video ? 'Заменить видео' : 'Добавить видео'}
+          </label>
+          {video && (
+            <div className="new-post-draft">
+              <span>{video instanceof File ? video.name : 'Прикреплено видео'}</span>
+              <Button variant="plain" className="new-post-discard" disabled={busy}
+                onClick={removeVideo}>Убрать видео</Button>
+            </div>
+          )}
+          <p className="new-post-count">Одно видео MP4 или WebM, до 30 секунд и 20 МБ</p>
+        </div>
         <label className="new-post-caption">
           <span className="sr-only">Текст или подпись к фото</span>
           <textarea value={text} onChange={changeText} readOnly={busy} rows={4}
@@ -102,7 +118,7 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
               {typeof upload === 'number' && <span aria-hidden="true">{upload}%</span>}
             </div>
             {upload !== 'processing' && (
-              <progress max={100} value={typeof upload === 'number' ? upload : undefined} aria-label="Передача фото" />
+              <progress max={100} value={typeof upload === 'number' ? upload : undefined} aria-label="Передача файлов" />
             )}
           </div>
         )}

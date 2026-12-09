@@ -13,14 +13,18 @@ type Props = {
   token: string
   account: Account
   postId: string
-  photoId: string
+  photoId?: string
+  backLabel?: string
+  commentsInitiallyOpen?: boolean
   onBack: () => void
-  onRefresh: (postId: string, post: Post | null) => void
+  onRefresh?: (postId: string, post: Post | null) => void
 }
 
 type Result = { post: Post } | { error: 'gone' | 'unavailable' }
 
-export function ArchivedPost({ token, account, postId, photoId, onBack, onRefresh }: Props) {
+export function ArchivedPost({
+  token, account, postId, photoId, backLabel = 'Назад в фотоархив', commentsInitiallyOpen, onBack, onRefresh,
+}: Props) {
   const [result, setResult] = useState<Result | null>(null)
   const [attempt, setAttempt] = useState(0)
   const back = useRef<HTMLButtonElement>(null)
@@ -39,15 +43,15 @@ export function ArchivedPost({ token, account, postId, photoId, onBack, onRefres
   }, [token, postId, attempt])
 
   function goBack() {
-    if (result && 'post' in result) onRefresh(postId, result.post)
-    if (result && 'error' in result && result.error === 'gone') onRefresh(postId, null)
+    if (result && 'post' in result) onRefresh?.(postId, result.post)
+    if (result && 'error' in result && result.error === 'gone') onRefresh?.(postId, null)
     onBack()
   }
 
   return (
     <main>
       <PageHeader title="Запись" leading={
-        <Button ref={back} variant="plain" aria-label="Назад в фотоархив" onClick={goBack}>
+        <Button ref={back} variant="plain" aria-label={backLabel} onClick={goBack}>
           <ChevronLeft size={22} aria-hidden="true" />
         </Button>
       } />
@@ -62,12 +66,12 @@ export function ArchivedPost({ token, account, postId, photoId, onBack, onRefres
       )}
       {result && 'post' in result && (
         <>
-          {!result.post.photos.some((photo) => photo.id === photoId) && (
+          {photoId && !result.post.photos.some((photo) => photo.id === photoId) && (
             <p className="archive-state" role="status">Выбранного фото больше нет в записи.</p>
           )}
           <PostCard post={result.post} token={token}
             author={result.post.author_id === account.id ? account.login : 'Участник семьи'}
-            accountId={account.id} initialPhotoId={photoId} />
+            accountId={account.id} initialPhotoId={photoId} commentsInitiallyOpen={commentsInitiallyOpen} />
         </>
       )}
     </main>

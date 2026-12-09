@@ -1,15 +1,19 @@
-import { MessageCircle, Pencil, Send, Trash2 } from 'lucide-react'
-import { useId } from 'react'
+import { CornerDownRight, MessageCircle, Pencil, Reply, Send, Trash2, X } from 'lucide-react'
+import { useId, useRef } from 'react'
+import type { PostComment } from '../api/posts'
 import { Button } from '../components/Button'
 import { usePostComments } from '../hooks/usePostComments'
 import './PostComments.css'
 
-type Props = { postId: string; token: string; accountId: string; unreadId: string | null }
+type Props = { postId: string; token: string; accountId: string; unreadId: string | null; initiallyOpen?: boolean }
 
-export function PostComments({ postId, token, accountId, unreadId }: Props) {
+export function PostComments({ postId, token, accountId, unreadId, initiallyOpen }: Props) {
   const panelId = useId()
-  const { open, items, error, draft, setDraft, busy, editing, setEditing, saveEdit, toggle, retry, publish, remove, unread } =
-    usePostComments(token, postId, unreadId)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const { open, items, error, draft, setDraft, busy, editing, setEditing, replyToId, setReplyToId, saveEdit, toggle, retry, publish, remove, unread } =
+    usePostComments(token, postId, unreadId, initiallyOpen)
+  const byId = new Map(items?.map((item) => [item.id, item]))
+  const replyTo = replyToId ? byId.get(replyToId) : undefined
 
   return (
     <div className="post-comments">
@@ -35,6 +39,7 @@ export function PostComments({ postId, token, accountId, unreadId }: Props) {
                   <li key={item.id}>
                     <div className="post-comment-content">
                       <span>{item.author_id === accountId ? 'Ты' : 'Участник семьи'}</span>
+                      {item.reply_to_id && <CommentReference parent={byId.get(item.reply_to_id)} accountId={accountId} />}
                       {editing?.id === item.id ? (
                         <form className="post-comment-edit" onSubmit={(event) => {
                           event.preventDefault()
@@ -53,16 +58,27 @@ export function PostComments({ postId, token, accountId, unreadId }: Props) {
                         </form>
                       ) : <p>{item.text}</p>}
                     </div>
-                    {item.author_id === accountId && editing?.id !== item.id && (
+                    {editing?.id !== item.id && (
                       <div className="post-comment-actions">
-                        <Button variant="plain" className="post-comment-action" aria-label="Изменить свой комментарий"
-                          disabled={busy || editing !== null} onClick={() => setEditing({ id: item.id, text: item.text })}>
-                          <Pencil size={16} aria-hidden="true" />
+                        <Button variant="plain" className="post-comment-action" aria-label="Ответить на комментарий"
+                          disabled={busy || editing !== null} onClick={() => {
+                            setReplyToId(item.id)
+                            composer.current?.focus()
+                          }}>
+                          <Reply size={16} aria-hidden="true" />
                         </Button>
-                        <Button variant="plain" className="post-comment-action" aria-label="Удалить свой комментарий"
-                          disabled={busy || editing !== null} onClick={() => void remove(item.id)}>
-                          <Trash2 size={16} aria-hidden="true" />
-                        </Button>
+                        {item.author_id === accountId && (
+                          <>
+                            <Button variant="plain" className="post-comment-action" aria-label="Изменить свой комментарий"
+                              disabled={busy || editing !== null} onClick={() => setEditing({ id: item.id, text: item.text })}>
+                              <Pencil size={16} aria-hidden="true" />
+                            </Button>
+                            <Button variant="plain" className="post-comment-action" aria-label="Удалить свой комментарий"
+                              disabled={busy || editing !== null} onClick={() => void remove(item.id)}>
+                              <Trash2 size={16} aria-hidden="true" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     )}
                   </li>
@@ -73,16 +89,38 @@ export function PostComments({ postId, token, accountId, unreadId }: Props) {
               event.preventDefault()
               void publish()
             }}>
-              <textarea aria-label="Текст комментария" placeholder="Написать комментарий…" rows={2}
+              {replyToId && (
+                <div className="post-comment-reply">
+                  <CommentReference parent={replyTo} accountId={accountId} />
+                  <Button variant="plain" className="post-comment-action" aria-label="Отменить ответ"
+                    disabled={busy} onClick={() => { setReplyToId(null); composer.current?.focus() }}>
+                    <X size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+              )}
+              <textarea ref={composer} aria-label="Текст комментария" placeholder="Написать комментарий…" rows={2}
                 value={draft} maxLength={1000} onChange={(event) => setDraft(event.target.value)} readOnly={busy} />
               <Button type="submit" className="post-comment-send" aria-label="Отправить комментарий"
-                disabled={busy || !draft.trim()}>
+                disabled={busy || !draft.trim() || Boolean(replyToId && !replyTo)}>
                 <Send size={17} aria-hidden="true" />
               </Button>
             </form>
           </>
         )}
       </section>
+    </div>
+  )
+}
+
+function CommentReference({ parent, accountId }: { parent?: PostComment; accountId: string }) {
+  const text = parent ? Array.from(parent.text.replace(/\s+/gu, ' ')) : []
+  const snippet = text.slice(0, 72).join('') + (text.length > 72 ? '…' : '')
+  return (
+    <div className="post-comment-reference">
+      <CornerDownRight size={14} aria-hidden="true" />
+      <span>{parent
+        ? `Ответ: ${parent.author_id === accountId ? 'твой комментарий' : 'участник семьи'} · ${snippet}`
+        : 'Комментарий недоступен'}</span>
     </div>
   )
 }

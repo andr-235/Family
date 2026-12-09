@@ -2,6 +2,7 @@ import { api, bearerHeaders } from './client'
 import type { Album } from './albums'
 
 export type Photo = { id: string; position: number; url: string; sha256: string | null; content_type: string }
+export type PostVideo = { id: string; url: string; content_type: string; size_bytes: number; duration_ms: number }
 export type Post = {
   id: string
   album?: Album
@@ -10,12 +11,13 @@ export type Post = {
   event_date: string | null
   created_at: string
   photos: Photo[]
+  video?: PostVideo | null
   hearted: boolean
   pinned: boolean
   unread_comment_id: string | null
 }
 
-export type PostComment = { id: string; author_id: string; text: string; created_at: string }
+export type PostComment = { id: string; author_id: string; text: string; created_at: string; reply_to_id: string | null }
 
 export type DeletedPost = {
   id: string
@@ -68,8 +70,12 @@ export async function getPostComments(token: string, postId: string, signal: Abo
   return data
 }
 
-export async function createComment(token: string, postId: string, text: string, signal: AbortSignal) {
-  const { data } = await api.post<PostComment>(`${postPath(postId)}/comments`, { text }, {
+export async function createComment(
+  token: string, postId: string, text: string, signal: AbortSignal, replyToId: string | null,
+) {
+  const { data } = await api.post<PostComment>(`${postPath(postId)}/comments`, {
+    text, reply_to_id: replyToId,
+  }, {
     headers: bearerHeaders(token), signal,
   })
   return data
@@ -131,14 +137,24 @@ export async function getPostPhotoPreview(token: string, postId: string, photoId
   return data
 }
 
+export async function getPostVideo(token: string, postId: string, videoId: string, signal: AbortSignal) {
+  if (!uuid.test(videoId)) throw new Error('Некорректный адрес видео')
+  const { data } = await api.get<Blob>(`${postPath(postId)}/videos/${videoId}`, {
+    headers: bearerHeaders(token), responseType: 'blob', timeout: 120_000, signal,
+  })
+  if (!['video/mp4', 'video/webm'].includes(data.type)) throw new Error('Неподдерживаемый тип видео')
+  return data
+}
+
 export async function createPost(
   token: string, text: string, photos: File[], signal: AbortSignal,
-  eventDate?: string, onUploadProgress?: (loaded: number, total?: number) => void,
+  eventDate?: string, onUploadProgress?: (loaded: number, total?: number) => void, video?: File,
 ) {
   const form = new FormData()
   if (text) form.append('text', text)
   if (eventDate) form.append('event_date', eventDate)
   for (const photo of photos) form.append('photos', photo)
+  if (video) form.append('video', video)
   await api.post('/posts', form, {
     headers: bearerHeaders(token),
     timeout: 120_000,
@@ -150,6 +166,7 @@ export async function createPost(
 export async function updatePost(
   token: string, postId: string, text: string | undefined, photos: (File | { id: string })[] | undefined,
   signal: AbortSignal, eventDate?: string, onUploadProgress?: (loaded: number, total?: number) => void,
+  video?: File | null,
 ) {
   const form = new FormData()
   if (text !== undefined) form.append('text', text)
@@ -163,6 +180,8 @@ export async function updatePost(
     })
     form.append('photo_order', JSON.stringify(order))
   }
+  if (video) form.append('video', video)
+  else if (video === null) form.append('remove_video', 'true')
   await api.patch(postPath(postId), form, {
     headers: bearerHeaders(token),
     timeout: 120_000,

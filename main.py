@@ -7,12 +7,15 @@ from app.api.albums import router as albums_router
 from app.api.auth import router as auth_router
 from app.api.comments import router as comments_router
 from app.api.errors import install_post_errors, validation_error
+from app.api.exports import router as exports_router
 from app.api.favorites import router as favorites_router
 from app.api.health import router as health_router
 from app.api.invitations import router as invitations_router
 from app.api.memories import router as memories_router
 from app.api.middleware import log_request
 from app.api.posts import router as posts_router
+from app.api.profiles import router as profiles_router
+from app.api.whats_new import router as whats_new_router
 from app.core.config import CorsSettings
 from app.core.lifespan import lifespan
 
@@ -24,8 +27,11 @@ app.include_router(invitations_router)
 app.include_router(posts_router)
 app.include_router(comments_router)
 app.include_router(albums_router)
+app.include_router(profiles_router)
 app.include_router(favorites_router)
+app.include_router(exports_router)
 app.include_router(memories_router)
+app.include_router(whats_new_router)
 install_post_errors(app)
 app.middleware("http")(log_request)
 app.add_middleware(

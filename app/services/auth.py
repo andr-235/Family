@@ -1,14 +1,17 @@
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID
 
 from loguru import logger
 
 from app.core.utils.credentials import normalize_login
+from app.core.utils.passwords import hash_password
 from app.core.utils.tokens import generate_token, hash_token
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
-from app.repositories.sessions import SessionsRepository
+from app.repositories.sessions import ActiveSession, SessionsRepository
 
 
 class AuthService:
@@ -32,7 +35,10 @@ class AuthService:
 
     async def login(self, login: str, password: str) -> tuple[str, datetime] | None:
         async with self.begin():
-            account = await self._accounts.get_by_login(normalize_login(login))
+            # Serialize password verification with password changes and revocation.
+            account = await self._accounts.get_by_login(
+                normalize_login(login), lock=True
+            )
             # None tells the verifier to do equivalent work with a dummy hash.
             password_hash = account.password_hash if account is not None else None
             valid = await self.verify_password(password, password_hash)
@@ -54,6 +60,60 @@ class AuthService:
             return await self._sessions.get_active_account(
                 hash_token(token), datetime.now(UTC)
             )
+
+    async def active_sessions(
+        self, token: str
+    ) -> tuple[UUID, list[ActiveSession]] | None:
+        async with self.begin():
+            now = datetime.now(UTC)
+            active = await self._sessions.active_ids(hash_token(token), now)
+            if active is None:
+                return None
+            current_id, account_id = active
+            sessions = await self._sessions.list_active(account_id, now)
+            if not any(session_id == current_id for session_id, _, _ in sessions):
+                return None
+            return current_id, sessions
+
+    async def change_password(
+        self, token: str, current_password: str, new_password: str
+    ) -> Literal["changed", "wrong_password", "invalid_session"]:
+        async with self.begin():
+            active = await self._lock_session_account(hash_token(token))
+            if active is None:
+                return "invalid_session"
+            current_id, account = active
+            if not await self.verify_password(current_password, account.password_hash):
+                return "wrong_password"
+            account.password_hash = await hash_password(new_password)
+            await self._sessions.delete_others(account.id, current_id)
+        return "changed"
+
+    async def revoke_other_sessions(self, token: str) -> bool:
+        async with self.begin():
+            active = await self._lock_session_account(hash_token(token))
+            if active is None:
+                return False
+            current_id, account = active
+            await self._sessions.delete_others(account.id, current_id)
+        return True
+
+    async def _lock_session_account(
+        self, token_hash: str
+    ) -> tuple[UUID, Account] | None:
+        active = await self._sessions.active_ids(token_hash, datetime.now(UTC))
+        if active is None:
+            return None
+        current_id, account_id = active
+        account = await self._accounts.get_for_update(account_id)
+        # Recheck after the account lock: another password change may have revoked it.
+        if (
+            account is None
+            or await self._sessions.active_ids(token_hash, datetime.now(UTC), lock=True)
+            is None
+        ):
+            return None
+        return current_id, account
 
     async def logout(self, token: str) -> bool:
         token_hash = hash_token(token)

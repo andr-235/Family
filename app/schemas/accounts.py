@@ -2,6 +2,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -11,17 +12,27 @@ from pydantic import (
 )
 
 
+def _validate_nonblank_password(value: SecretStr) -> SecretStr:
+    if not value.get_secret_value().strip():
+        raise ValueError("Поле не должно быть пустым.")
+    return value
+
+
+NonBlankPassword = Annotated[
+    SecretStr, Field(min_length=1), AfterValidator(_validate_nonblank_password)
+]
+
+
 class AccountCreate(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 
     login: Annotated[str, Field(min_length=1)]
-    password: Annotated[SecretStr, Field(min_length=1)]
+    password: NonBlankPassword
 
-    @field_validator("login", "password")
+    @field_validator("login")
     @classmethod
-    def reject_blank(cls, value: str | SecretStr) -> str | SecretStr:
-        text = value.get_secret_value() if isinstance(value, SecretStr) else value
-        if not text.strip():
+    def reject_blank(cls, value: str) -> str:
+        if not value.strip():
             raise ValueError("Поле не должно быть пустым.")
         return value
 
