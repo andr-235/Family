@@ -48,6 +48,22 @@ tasks:
     cmds:
       - docker compose -f compose.yaml -f compose.private.yaml up -d --wait
 
+  local:backup:
+    desc: Согласованная копия базы и оригиналов Family
+    env:
+      FAMILY_BACKUP_DIR: '{{default "" .BACKUP_DIR}}'
+    cmds:
+      - uv run --locked python -m scripts.family_backup backup
+
+  local:restore:
+    desc: Восстановить Family только в новый изолированный проект
+    requires:
+      vars: [BACKUP_DIR]
+    env:
+      FAMILY_BACKUP_DIR: '{{default "" .BACKUP_DIR}}'
+    cmds:
+      - uv run --locked python -m scripts.family_backup restore
+
   local:stop:
     desc: Остановить локальный Family без удаления данных
     cmds:
