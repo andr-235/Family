@@ -10,10 +10,12 @@ from app.infrastructure.login_limiter import LoginLimiter
 from app.infrastructure.photo_storage import PhotoStorage
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
+from app.repositories.comments import CommentsRepository
 from app.repositories.invitations import InvitationsRepository
 from app.repositories.posts import PostsRepository
 from app.repositories.sessions import SessionsRepository
 from app.services.auth import AuthService
+from app.services.comments import CommentsService
 from app.services.invitations import InvitationsService
 from app.services.posts import PostsService
 
@@ -96,3 +98,10 @@ async def get_posts_service(request: Request, session: DbSessionDep) -> PostsSer
 
 
 PostsServiceDep = Annotated[PostsService, Depends(get_posts_service)]
+
+
+async def get_comments_service(session: DbSessionDep) -> CommentsService:
+    return CommentsService(CommentsRepository(session), session.begin)
+
+
+CommentsServiceDep = Annotated[CommentsService, Depends(get_comments_service)]

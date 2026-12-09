@@ -1,0 +1,20 @@
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, StringConstraints
+
+
+class CommentCreate(BaseModel):
+    text: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=1000, pattern=r"^[^\x00]+$"
+        ),
+    ]
+
+
+class CommentResponse(BaseModel):
+    id: UUID
+    author_id: UUID
+    text: str
+    created_at: AwareDatetime

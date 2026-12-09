@@ -10,12 +10,13 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.cli import create_owner
 from app.console.accounts import run_accounts_cli
 from app.core.utils.tokens import hash_token
 from app.models.post import Post
+from app.models.post_comment import PostComment
 from app.models.session import LoginSession
 from app.repositories.posts import PostsRepository
 from app.services.posts import PostsService
@@ -221,6 +222,7 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         assert isinstance(initial, dict)
         self.assertEqual(initial["author_id"], owner_id)
         post_url = f"{POSTS}/{initial['id']}"
+        comments = await self._check_comments(post_url, owner, member)
         first, second = initial["photos"]
         await self._status(401, "GET", first["url"])
         status, headers, data = await request(app, "GET", first["url"], bearer=member)
@@ -273,14 +275,50 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         for token in (owner, member):
             await self._status(404, "GET", post_url, bearer=token)
             await self._status(404, "GET", second["url"], bearer=token)
+            await self._status(404, "GET", f"{post_url}/comments", bearer=token)
+        await self._status(
+            404,
+            "POST",
+            f"{post_url}/comments",
+            bearer=member,
+            payload={"text": "Cannot comment on a hidden post"},
+        )
         status, _, remaining = await request(app, "GET", POSTS, bearer=owner)
         self.assertEqual(status, 200)
         assert isinstance(remaining, dict)
         self.assertEqual([post["text"] for post in remaining["items"]], ["by member"])
-        await self._check_restore(owner, member, edited, first["url"])
+        await self._check_restore(owner, member, edited, first["url"], comments)
+
+    async def _check_comments(self, post_url: str, owner: str, member: str) -> list:
+        url = f"{post_url}/comments"
+        await self._status(401, "GET", url)
+        await self._status(401, "POST", url, payload={"text": "private"})
+        for text in ("   ", "a" * 1001, "bad\x00text"):
+            await self._status(422, "POST", url, bearer=member, payload={"text": text})
+        status, _, first = await request(
+            app, "POST", url, bearer=owner, payload={"text": " First "}
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(first, dict)
+        self.assertEqual(first["text"], "First")
+        status, _, second = await request(
+            app, "POST", url, bearer=member, payload={"text": "Second"}
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(second, dict)
+        self.assertNotEqual(first["author_id"], second["author_id"])
+        for token in (owner, member):
+            status, headers, items = await request(app, "GET", url, bearer=token)
+            self.assertEqual((status, items), (200, [first, second]))
+            self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+        second_url = f"{url}/{second['id']}"
+        await self._status(403, "DELETE", second_url, bearer=owner)
+        await self._status(204, "DELETE", second_url, bearer=member)
+        await self._status(404, "DELETE", second_url, bearer=member)
+        return [first]
 
     async def _check_restore(
-        self, owner: str, member: str, post: dict, removed_url: str
+        self, owner: str, member: str, post: dict, removed_url: str, comments: list
     ) -> None:
         post_id = UUID(post["id"])
         url = f"{POSTS}/{post_id}"
@@ -309,6 +347,10 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
                 self.assertEqual(restored, post)
         await self._status(200, "GET", post["photos"][0]["url"], bearer=member)
         await self._status(404, "GET", removed_url, bearer=owner)
+        status, _, restored_comments = await request(
+            app, "GET", f"{url}/comments", bearer=member
+        )
+        self.assertEqual((status, restored_comments), (200, comments))
 
         await self._status(204, "DELETE", url, bearer=owner)
         async with app.state.session_factory() as session, session.begin():
@@ -339,6 +381,11 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             service = PostsService(PostsRepository(session), storage, session.begin)
             self.assertEqual(await service.purge_expired(), 1)
             self.assertEqual(await service.purge_expired(), 0)
+            self.assertIsNone(
+                await session.scalar(
+                    select(PostComment.id).where(PostComment.post_id == post_id)
+                )
+            )
         self.assertFalse(expired_file.exists())
         self.assertEqual(len(list(storage.root.iterdir())), 1)
         await self._status(404, "POST", restore, bearer=owner)
