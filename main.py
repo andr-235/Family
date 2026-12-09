@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.accounts import router as accounts_router
+from app.api.albums import router as albums_router
 from app.api.auth import router as auth_router
 from app.api.comments import router as comments_router
 from app.api.errors import install_post_errors, validation_error
@@ -20,6 +21,7 @@ app.include_router(accounts_router)
 app.include_router(invitations_router)
 app.include_router(posts_router)
 app.include_router(comments_router)
+app.include_router(albums_router)
 install_post_errors(app)
 app.middleware("http")(log_request)
 app.add_middleware(

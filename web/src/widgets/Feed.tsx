@@ -1,10 +1,12 @@
 import { Pin } from 'lucide-react'
+import { useState } from 'react'
 import type { Account } from '../api/auth'
 import type { Post } from '../api/posts'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { useFeed } from '../hooks/useFeed'
 import { PostActions } from '../components/PostActions'
+import { PostAlbumDialog } from './PostAlbumDialog'
 import { PostCard } from './PostCard'
 import './Feed.css'
 
@@ -16,6 +18,7 @@ type Props = {
 }
 
 export function Feed({ token, account, onNewPost, onEdit }: Props) {
+  const [albumPostId, setAlbumPostId] = useState<string | null>(null)
   const { posts, status, hasMore, showMore, retry, remove, deletingId, togglePin, pinning } = useFeed(token)
 
   return (
@@ -28,10 +31,14 @@ export function Feed({ token, account, onNewPost, onEdit }: Props) {
             label={post.pinned && <span className="feed-pin"><Pin size={14} aria-hidden="true" /> Закреплено</span>}
             actions={<PostActions busy={deletingId !== null || pinning} deleting={deletingId === post.id}
               pinned={post.pinned} onPin={() => void togglePin(post.id, post.pinned)}
+              onAlbum={own ? () => setAlbumPostId(post.id) : undefined}
+              zip={post.photos.length ? { token, postId: post.id } : undefined}
               onEdit={own ? () => onEdit(post) : undefined}
               onDelete={own ? () => void remove(post.id) : undefined} />} />
         )
       })}
+      {albumPostId && <PostAlbumDialog key={albumPostId} token={token} postId={albumPostId}
+        onClose={() => setAlbumPostId(null)} />}
       <div className="feed-state" aria-busy={status === 'loading'}>
         {status === 'loading' && <p role="status">Загружаем записи…</p>}
         {status === 'error' && (

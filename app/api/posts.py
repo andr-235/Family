@@ -1,9 +1,10 @@
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC
+from tempfile import TemporaryFile
 from typing import Annotated, BinaryIO
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -28,12 +29,20 @@ async def list_posts(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
     pin_first: bool = False,
+    archive: bool = False,
 ) -> FeedResponse:
-    posts = await service.list(limit, offset, pin_first=pin_first)
-    unread = await service.unread_comments(posts, account.id)
+    if archive:
+        posts, digests = await service.archive(limit, offset)
+        unread = {}
+    else:
+        posts = await service.list(limit, offset, pin_first=pin_first)
+        digests = {}
+        unread = await service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
-        items=[_post_response(post, unread.get(post.id)) for post in posts],
+        items=[
+            _post_response(post, unread.get(post.id), digests=digests) for post in posts
+        ],
         limit=limit,
         offset=offset,
     )
@@ -51,8 +60,10 @@ async def publish_post(
     request: Request,
     response: Response,
 ) -> PostResponse:
-    async with post_form(request) as (text, _order, files):
-        post = await service.create(account.id, text, files)
+    async with post_form(request) as (text, event_date, _order, files):
+        post = await service.create(
+            account.id, text, files, event_date=event_date or None
+        )
     response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post)
 
@@ -82,8 +93,10 @@ async def edit_post(
     request: Request,
     response: Response,
 ) -> PostResponse:
-    async with post_form(request, editing=True) as (text, order, files):
-        post = await service.edit(post_id, account.id, text, order, files)
+    async with post_form(request, editing=True) as (text, event_date, order, files):
+        post = await service.edit(
+            post_id, account.id, text, order, files, event_date=event_date
+        )
     unread = await service.unread_comments([post], account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post, unread.get(post.id))
@@ -149,6 +162,43 @@ async def restore_post(
     return _post_response(post, unread.get(post.id))
 
 
+async def _open_photo_zip(
+    post_id: UUID, _account: CurrentAccountDep, service: PostsServiceDep
+) -> AsyncIterator[tuple[BinaryIO, int]]:
+    with TemporaryFile("w+b") as output:
+        size = await service.photo_zip(post_id, output)
+        yield output, size
+
+
+@router.get(
+    "/{post_id}/photos.zip",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            }
+        },
+        404: {"description": "Публикация или фото не найдены"},
+    },
+)
+async def get_photo_zip(
+    post_id: UUID,
+    archive: Annotated[tuple[BinaryIO, int], Depends(_open_photo_zip, scope="request")],
+) -> StreamingResponse:
+    file, size = archive
+    return StreamingResponse(
+        _chunks(file),
+        media_type="application/zip",
+        headers={
+            **PRIVATE_NO_STORE,
+            "Content-Disposition": f'attachment; filename="family-{post_id}.zip"',
+            "Content-Length": str(size),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get(
     "/{post_id}/photos/{photo_id}",
     response_class=StreamingResponse,
@@ -183,11 +233,17 @@ def _chunks(file: BinaryIO) -> Iterator[bytes]:
             yield chunk
 
 
-def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostResponse:
+def _post_response(
+    post: Post,
+    unread_comment_id: UUID | None = None,
+    *,
+    digests: dict[UUID, str] | None = None,
+) -> PostResponse:
     return PostResponse(
         id=post.id,
         author_id=post.author_id,
         text=post.text,
+        event_date=post.event_date,
         created_at=post.created_at.astimezone(UTC),
         updated_at=post.updated_at.astimezone(UTC)
         if post.updated_at is not None
@@ -199,6 +255,7 @@ def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostRes
             PhotoResponse(
                 id=photo.id,
                 position=photo.position,
+                sha256=digests.get(photo.id, photo.sha256) if digests else photo.sha256,
                 url=f"/api/v1/posts/{post.id}/photos/{photo.id}",
             )
             for photo in post.photos

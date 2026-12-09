@@ -1,0 +1,22 @@
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import BaseModel, StringConstraints
+
+
+class AlbumCreate(BaseModel):
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00]+$"
+        ),
+    ]
+
+
+class AlbumResponse(BaseModel):
+    id: UUID
+    name: str
+
+
+class AlbumAssignment(BaseModel):
+    album_id: UUID | None

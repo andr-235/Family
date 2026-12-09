@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Post } from '../api/posts'
 import type { FamilyScreen } from '../components/BottomNav'
 
-type Screen = { name: FamilyScreen | 'deleted' | 'archive' } | { name: 'edit'; post: Post }
+type Screen = { name: FamilyScreen | 'deleted' | 'archive' | 'albums' } | { name: 'edit'; post: Post }
 
 export function useFamilyScreen() {
   const [screen, setScreen] = useState<Screen>({ name: 'feed' })
@@ -20,6 +20,7 @@ export function useFamilyScreen() {
     openNewPost: () => show({ name: 'new' }),
     openProfile: () => show({ name: 'profile' }),
     openArchive: () => show({ name: 'archive' }),
+    openAlbums: () => show({ name: 'albums' }),
     openDeleted: () => show({ name: 'deleted' }),
     editPost: (post: Post) => show({ name: 'edit', post }),
   }

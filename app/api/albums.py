@@ -1,0 +1,76 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Response
+
+from app.api.dependencies import AlbumsServiceDep, CurrentAccountDep, PostsServiceDep
+from app.api.headers import PRIVATE_NO_STORE
+from app.api.posts import _post_response
+from app.schemas.albums import AlbumAssignment, AlbumCreate, AlbumResponse
+from app.schemas.posts import FeedResponse
+
+router = APIRouter(prefix="/api/v1", tags=["albums"])
+
+
+@router.get("/albums")
+async def list_albums(
+    _account: CurrentAccountDep, service: AlbumsServiceDep, response: Response
+) -> list[AlbumResponse]:
+    albums = await service.list()
+    response.headers.update(PRIVATE_NO_STORE)
+    return [AlbumResponse(id=album.id, name=album.name) for album in albums]
+
+
+@router.post("/albums", status_code=201, max_body_size=4 * 1024)
+async def create_album(
+    payload: AlbumCreate,
+    _account: CurrentAccountDep,
+    service: AlbumsServiceDep,
+    response: Response,
+) -> AlbumResponse:
+    album = await service.create(payload.name)
+    response.headers.update(PRIVATE_NO_STORE)
+    return AlbumResponse(id=album.id, name=album.name)
+
+
+@router.get("/albums/{album_id}/posts")
+async def list_album_posts(
+    album_id: UUID,
+    account: CurrentAccountDep,
+    service: AlbumsServiceDep,
+    posts_service: PostsServiceDep,
+    response: Response,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> FeedResponse:
+    posts = await service.posts(album_id, limit, offset)
+    unread = await posts_service.unread_comments(posts, account.id)
+    response.headers.update(PRIVATE_NO_STORE)
+    return FeedResponse(
+        items=[_post_response(post, unread.get(post.id)) for post in posts],
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/posts/{post_id}/album")
+async def get_post_album(
+    post_id: UUID,
+    account: CurrentAccountDep,
+    service: AlbumsServiceDep,
+    response: Response,
+) -> AlbumAssignment:
+    album_id = await service.get_assignment(post_id, account.id)
+    response.headers.update(PRIVATE_NO_STORE)
+    return AlbumAssignment(album_id=album_id)
+
+
+@router.put("/posts/{post_id}/album", status_code=204, max_body_size=4 * 1024)
+async def set_post_album(
+    post_id: UUID,
+    payload: AlbumAssignment,
+    account: CurrentAccountDep,
+    service: AlbumsServiceDep,
+) -> Response:
+    await service.set_assignment(post_id, account.id, payload.album_id)
+    return Response(status_code=204, headers=PRIVATE_NO_STORE)

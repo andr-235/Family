@@ -1,14 +1,15 @@
 import asyncio
 from collections.abc import Callable, Iterable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import DBAPIError
 
 from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
+from app.infrastructure.photo_zip import write_photo_zip
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
 from app.repositories.posts import PostsRepository
@@ -41,6 +42,26 @@ class PostsService:
     ) -> list[Post]:
         return await self.posts.list_visible(limit, offset, pin_first=pin_first)
 
+    async def archive(
+        self, limit: int, offset: int
+    ) -> tuple[list[Post], dict[UUID, str]]:
+        async with self.begin():
+            posts = await self.posts.list_archive(limit, offset)
+            missing = {
+                photo.id: photo.storage_key
+                for post in posts
+                for photo in post.photos
+                if photo.sha256 is None
+            }
+            digests = (
+                await asyncio.to_thread(self.storage.fingerprints, missing)
+                if missing
+                else {}
+            )
+            if digests:
+                await self.posts.save_photo_digests(digests)
+        return posts, digests
+
     async def unread_comments(
         self, posts: list[Post], reader_id: UUID
     ) -> dict[UUID, UUID]:
@@ -53,12 +74,21 @@ class PostsService:
         return post
 
     async def create(
-        self, author_id: UUID, text: str | None, uploads: list[BinaryIO]
+        self,
+        author_id: UUID,
+        text: str | None,
+        uploads: list[BinaryIO],
+        *,
+        event_date: date | None = None,
     ) -> Post:
         text = _post_text(text)
         _validate_content(text, len(uploads))
         post = Post(
-            id=uuid4(), author_id=author_id, text=text, created_at=datetime.now(UTC)
+            id=uuid4(),
+            author_id=author_id,
+            text=text,
+            event_date=event_date,
+            created_at=datetime.now(UTC),
         )
         stored = await asyncio.to_thread(self.storage.save, uploads)
         try:
@@ -80,6 +110,8 @@ class PostsService:
         text: str | None,
         order: list[UUID | int] | None,
         uploads: list[BinaryIO],
+        *,
+        event_date: date | Literal[""] | None = None,
     ) -> Post:
         stored: list[StoredPhoto] = []
         removed: list[UUID] = []
@@ -108,6 +140,8 @@ class PostsService:
                     post.photos = photos
                     removed = [photo.storage_key for photo in old.values()]
                 post.text = next_text
+                if event_date is not None:
+                    post.event_date = event_date or None
                 post.updated_at = datetime.now(UTC)
         except Exception as exc:
             await self._discard_failed_uploads(stored, exc)
@@ -165,6 +199,24 @@ class PostsService:
                     deleted += 1
         return deleted
 
+    async def photo_zip(self, post_id: UUID, output: BinaryIO) -> int:
+        async with self.begin():
+            post = await self.get(post_id)
+            photos = [
+                (
+                    self.storage.path(photo.storage_key),
+                    photo.content_type,
+                    photo.size_bytes,
+                )
+                for photo in post.photos
+            ]
+        if not 1 <= len(photos) <= MAX_PHOTOS:
+            raise PostNotFoundError
+        try:
+            return await asyncio.to_thread(write_photo_zip, output, photos)
+        except FileNotFoundError:
+            raise PostNotFoundError from None
+
     async def photo(self, post_id: UUID, photo_id: UUID) -> tuple[Path, str]:
         photo = await self.posts.get_visible_photo(post_id, photo_id)
         if photo is None:
@@ -204,6 +256,7 @@ def _new_photo(photo: StoredPhoto, position: int) -> PostPhoto:
         position=position,
         content_type=photo.content_type,
         size_bytes=photo.size_bytes,
+        sha256=photo.sha256,
     )
 
 

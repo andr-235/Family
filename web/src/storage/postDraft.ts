@@ -1,4 +1,4 @@
-export type PostDraft = { text: string; files: File[] }
+export type PostDraft = { text: string; files: File[]; eventDate?: string }
 
 const storeName = 'new-posts'
 const memory = new Map<string, { draft: PostDraft | null }>()

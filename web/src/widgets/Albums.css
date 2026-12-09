@@ -1,0 +1,23 @@
+.albums-create, .albums-create label, .album-dialog label { display: grid; gap: 8px; }
+.albums-create { margin: 24px 0; gap: 14px; }
+
+.albums-create input, .album-dialog select {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #e6d9fc50;
+  border-radius: 12px;
+  background: #232032;
+  color: var(--ink);
+  font: inherit;
+}
+
+.albums-list { display: grid; gap: 12px; list-style: none; padding: 0; }
+.albums-list button { width: 100%; display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.albums-list svg { flex: none; }
+.albums-pages { display: flex; justify-content: center; gap: 12px; }
+.albums-pages:not(:empty) { margin-top: 20px; }
+.albums-state { color: #bfb6c8; margin: 22px 0; }
+.album-dialog select { margin-bottom: 12px; }
+.album-dialog .album-dialog-save { min-height: 44px; padding: 6px 12px; }

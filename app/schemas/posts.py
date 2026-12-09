@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictInt, TypeAdapter
@@ -22,6 +23,7 @@ class PhotoResponse(BaseModel):
     id: UUID
     position: int
     url: str
+    sha256: str | None = None
 
 
 class PostResponse(BaseModel):
@@ -29,6 +31,7 @@ class PostResponse(BaseModel):
     author_id: UUID
     text: str | None
     created_at: AwareDatetime
+    event_date: date | None
     updated_at: AwareDatetime | None
     photos: list[PhotoResponse]
     hearted: bool

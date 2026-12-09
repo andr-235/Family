@@ -1,10 +1,11 @@
 import { api, bearerHeaders } from './client'
 
-export type Photo = { id: string; position: number; url: string }
+export type Photo = { id: string; position: number; url: string; sha256: string | null }
 export type Post = {
   id: string
   author_id: string
   text: string | null
+  event_date: string | null
   created_at: string
   photos: Photo[]
   hearted: boolean
@@ -31,9 +32,9 @@ function postPath(postId: string) {
   return `/posts/${postId}`
 }
 
-export async function getPosts(token: string, offset: number, signal: AbortSignal, pinFirst = false) {
+export async function getPosts(token: string, offset: number, signal: AbortSignal, { pinFirst = false, archive = false } = {}) {
   const { data } = await api.get<FeedPage>('/posts', {
-    params: { limit: 20, offset, pin_first: pinFirst || undefined },
+    params: { limit: 20, offset, pin_first: pinFirst || undefined, archive: archive || undefined },
     headers: bearerHeaders(token),
     signal,
   })
@@ -107,9 +108,10 @@ export async function getPostPhoto(token: string, postId: string, photoId: strin
   return data
 }
 
-export async function createPost(token: string, text: string, photos: File[], signal: AbortSignal) {
+export async function createPost(token: string, text: string, photos: File[], signal: AbortSignal, eventDate?: string) {
   const form = new FormData()
   if (text) form.append('text', text)
+  if (eventDate) form.append('event_date', eventDate)
   for (const photo of photos) form.append('photos', photo)
   await api.post('/posts', form, {
     headers: bearerHeaders(token),
@@ -120,10 +122,11 @@ export async function createPost(token: string, text: string, photos: File[], si
 
 export async function updatePost(
   token: string, postId: string, text: string | undefined, photos: (File | { id: string })[] | undefined,
-  signal: AbortSignal,
+  signal: AbortSignal, eventDate?: string,
 ) {
   const form = new FormData()
   if (text !== undefined) form.append('text', text)
+  if (eventDate !== undefined) form.append('event_date', eventDate)
   if (photos) {
     let upload = 0
     const order = photos.map((photo) => {
@@ -162,4 +165,15 @@ export async function getDeletedPosts(token: string, signal: AbortSignal) {
 
 export async function restorePost(token: string, postId: string, signal: AbortSignal) {
   await api.post(`${postPath(postId)}/restore`, undefined, { headers: bearerHeaders(token), signal })
+}
+
+export async function getPostPhotoZip(token: string, postId: string, signal: AbortSignal) {
+  const { data } = await api.get<Blob>(`${postPath(postId)}/photos.zip`, {
+    headers: bearerHeaders(token),
+    responseType: 'blob',
+    timeout: 120_000,
+    signal,
+  })
+  if (data.type !== 'application/zip') throw new Error('Не удалось получить ZIP')
+  return data
 }

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from hashlib import file_digest
 from os import SEEK_END
 from pathlib import Path
 from shutil import copyfileobj
@@ -26,6 +27,7 @@ class StoredPhoto:
     key: UUID
     content_type: str
     size_bytes: int
+    sha256: str
 
 
 class PhotoStorage:
@@ -74,6 +76,8 @@ class PhotoStorage:
         key = uuid4()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         file.seek(0)
+        digest = file_digest(file, "sha256").hexdigest()
+        file.seek(0)
         target = self.path(key).open("xb")
         try:
             with target:
@@ -81,7 +85,18 @@ class PhotoStorage:
         except OSError:
             self.remove([key])
             raise
-        return StoredPhoto(key, IMAGE_TYPES[format_name], size)
+        return StoredPhoto(key, IMAGE_TYPES[format_name], size, digest)
+
+    def fingerprints(self, photos: dict[UUID, UUID]) -> dict[UUID, str]:
+        result = {}
+        for photo_id, key in photos.items():
+            try:
+                with self.path(key).open("rb") as file:
+                    result[photo_id] = file_digest(file, "sha256").hexdigest()
+            except FileNotFoundError:
+                # A photo can disappear while a post is being edited.
+                continue
+        return result
 
     def remove(self, keys: list[UUID]) -> bool:
         success = True

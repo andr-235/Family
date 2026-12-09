@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from app.api.headers import PRIVATE_NO_STORE
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoTooLargeError
 from app.services.errors import (
+    AlbumNotFoundError,
     CommentForbiddenError,
     CommentNotFoundError,
     InvalidPostError,
@@ -28,6 +29,7 @@ async def validation_error(
 
 
 _post_errors = {
+    AlbumNotFoundError: (404, "Альбом не найден."),
     CommentForbiddenError: (403, "Только автор может удалить комментарий."),
     CommentNotFoundError: (404, "Комментарий не найден."),
     InvalidPostError: (422, "Некорректный состав публикации."),

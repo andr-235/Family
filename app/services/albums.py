@@ -1,0 +1,62 @@
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from uuid import UUID, uuid4
+
+from app.models.album import Album
+from app.models.post import Post
+from app.repositories.albums import AlbumsRepository
+from app.services.errors import (
+    AlbumNotFoundError,
+    PostForbiddenError,
+    PostNotFoundError,
+)
+
+
+class AlbumsService:
+    def __init__(
+        self,
+        albums: AlbumsRepository,
+        begin: Callable[[], AbstractAsyncContextManager[object]],
+    ) -> None:
+        self.albums = albums
+        self.begin = begin
+
+    async def create(self, name: str) -> Album:
+        album = Album(id=uuid4(), name=name)
+        async with self.begin():
+            self.albums.add(album)
+        return album
+
+    async def list(self) -> list[Album]:
+        return await self.albums.list()
+
+    async def posts(self, album_id: UUID, limit: int, offset: int) -> list[Post]:
+        await self._require_album(album_id)
+        return await self.albums.list_posts(album_id, limit, offset)
+
+    async def get_assignment(self, post_id: UUID, author_id: UUID) -> UUID | None:
+        await self._require_author(post_id, author_id)
+        assignment = await self.albums.get_assignment(post_id)
+        return assignment.album_id if assignment is not None else None
+
+    async def set_assignment(
+        self, post_id: UUID, author_id: UUID, album_id: UUID | None
+    ) -> None:
+        async with self.begin():
+            await self._require_author(post_id, author_id, lock=True)
+            if album_id is not None:
+                await self._require_album(album_id)
+            await self.albums.assign(post_id, album_id)
+
+    async def _require_album(self, album_id: UUID) -> None:
+        if not await self.albums.exists(album_id):
+            raise AlbumNotFoundError
+
+    async def _require_author(
+        self, post_id: UUID, author_id: UUID, *, lock: bool = False
+    ) -> None:
+        found = await self.albums.get_post_author(post_id, lock=lock)
+        if found is None:
+            raise PostNotFoundError
+        if found != author_id:
+            raise PostForbiddenError

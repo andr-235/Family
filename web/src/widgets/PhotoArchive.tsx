@@ -14,22 +14,32 @@ type Selection = { postId: string; photoId: string }
 type Entry = { post: Post; photo: Photo; position: number }
 const monthLabel = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' })
 const photoDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium', timeStyle: 'short' })
+const eventDate = new Intl.DateTimeFormat('ru', { dateStyle: 'medium' })
+
+function archiveDate(post: Post) {
+  return post.event_date ? eventDate.format(new Date(`${post.event_date}T12:00:00`))
+    : photoDate.format(new Date(post.created_at))
+}
 
 function groupPhotos(posts: Post[]) {
   const months = new Map<string, { label: string; entries: Entry[] }>()
+  const seen = new Set<string>()
   for (const post of posts) {
-    if (!post.photos.length) continue
-    const date = new Date(post.created_at)
-    const key = `${date.getFullYear()}-${date.getMonth() + 1}`
-    const month = months.get(key) ?? { label: monthLabel.format(date), entries: [] }
-    post.photos.forEach((photo, position) => month.entries.push({ post, photo, position }))
-    months.set(key, month)
+    const day = post.event_date ?? post.created_at.slice(0, 10)
+    const key = day.slice(0, 7)
+    const month = months.get(key) ?? { label: monthLabel.format(new Date(`${day}T12:00:00`)), entries: [] }
+    post.photos.forEach((photo, position) => {
+      if (photo.sha256 && seen.has(photo.sha256)) return
+      if (photo.sha256) seen.add(photo.sha256)
+      month.entries.push({ post, photo, position })
+    })
+    if (month.entries.length) months.set(key, month)
   }
   return months
 }
 
 export function PhotoArchive({ token, account, onBack }: Props) {
-  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token)
+  const { posts, status, hasMore, showMore, retry, replacePost } = usePostPages(token, { archive: true })
   const [selection, setSelection] = useState<Selection | null>(null)
   const returnTo = useRef<{ top: number; button: HTMLButtonElement } | null>(null)
   const profileBack = useRef<HTMLButtonElement>(null)
@@ -65,7 +75,7 @@ export function PhotoArchive({ token, account, onBack }: Props) {
               {entries.map(({ post, photo, position }) => (
                 <li key={photo.id}>
                   <ArchivePhoto token={token} postId={post.id} photoId={photo.id}
-                    label={`Открыть запись от ${photoDate.format(new Date(post.created_at))}, фото ${position + 1} из ${post.photos.length}`}
+                    label={`Открыть запись от ${archiveDate(post)}, фото ${position + 1} из ${post.photos.length}`}
                     onOpen={(button) => open(post.id, photo.id, button)} />
                 </li>
               ))}

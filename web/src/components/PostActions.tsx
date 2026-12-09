@@ -1,5 +1,6 @@
-import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { Download, Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
+import { usePostZip } from '../hooks/usePostZip'
 import { Button } from './Button'
 import './PostActions.css'
 
@@ -8,11 +9,14 @@ type Props = {
   deleting: boolean
   pinned: boolean
   onPin: () => void
+  onAlbum?: () => void
+  zip?: { token: string; postId: string }
   onEdit?: () => void
   onDelete?: () => void
 }
 
-export function PostActions({ busy, deleting, pinned, onPin, onEdit, onDelete }: Props) {
+export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, onEdit, onDelete }: Props) {
+  const { download, downloading } = usePostZip()
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -55,10 +59,22 @@ export function PostActions({ busy, deleting, pinned, onPin, onEdit, onDelete }:
             {pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />}
             {pinned ? 'Открепить' : 'Закрепить'}
           </Button>
+          {onAlbum && <Button variant="plain" disabled={busy} onClick={() => {
+            if (menu.current) menu.current.open = false
+            trigger.current?.focus()
+            onAlbum()
+          }}>
+            <FolderOpen size={17} aria-hidden="true" /> В альбом…
+          </Button>}
+          {zip && <Button variant="plain" disabled={busy} aria-disabled={downloading || undefined}
+            onClick={() => void download(zip.token, zip.postId)}>
+            <Download size={17} aria-hidden="true" />
+            {downloading ? 'Готовим ZIP…' : 'Скачать все фото (ZIP)'}
+          </Button>}
           {onEdit && <Button variant="plain" disabled={busy} onClick={onEdit}>
             <Pencil size={17} aria-hidden="true" /> Редактировать
           </Button>}
-          {onDelete && <Button variant="plain" disabled={busy} onClick={askToDelete}>
+          {onDelete && <Button variant="plain" className="post-action-delete" disabled={busy} onClick={askToDelete}>
             <Trash2 size={17} aria-hidden="true" /> Удалить
           </Button>}
         </div>
@@ -73,6 +89,7 @@ export function PostActions({ busy, deleting, pinned, onPin, onEdit, onDelete }:
           <Button variant="plain" className="post-delete-confirm" onClick={() => void confirmDelete()}>Удалить запись</Button>
         </form>
       </dialog>
+      {downloading && <span className="sr-only" role="status">Готовим ZIP…</span>}
       {deleting && <span className="sr-only" role="status">Удаляем запись…</span>}
     </div>
   )

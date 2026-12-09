@@ -30,6 +30,10 @@ class PostRestoreExpiredError(Exception):
     pass
 
 
+class AlbumNotFoundError(Exception):
+    pass
+
+
 class CommentNotFoundError(Exception):
     pass
 
