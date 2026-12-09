@@ -1074,23 +1074,31 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             )
         await self._status(401, "GET", f"{PREFIX}/photo-archive")
         status, _, page = await request(
-            app, "GET", f"{PREFIX}/photo-archive?limit=2&offset=1", bearer=member
+            app, "GET", f"{PREFIX}/photo-archive?limit=1", bearer=member
         )
         self.assertEqual(status, 200)
         assert isinstance(page, dict)
-        self.assertEqual(
-            [post["id"] for post in page["items"]], [post["id"] for post in dated]
+        self.assertEqual([post["id"] for post in page["items"]], [dated[0]["id"]])
+        self.assertEqual(page["next_offset"], 1)
+        status, _, next_page = await request(
+            app,
+            "GET",
+            f"{PREFIX}/photo-archive?limit=1&offset={page['next_offset']}",
+            bearer=member,
         )
-        self.assertTrue(post_photos(page["items"][0])[0]["sha256"])
-        self.assertEqual(
-            post_photos(page["items"][0])[0]["sha256"],
-            post_photos(page["items"][1])[0]["sha256"],
-        )
+        self.assertEqual(status, 200)
+        assert isinstance(next_page, dict)
+        self.assertEqual([post["id"] for post in next_page["items"]], [dated[1]["id"]])
+        self.assertIsNone(next_page["next_offset"])
+        first_digest = post_photos(page["items"][0])[0]["sha256"]
+        second_digest = post_photos(next_page["items"][0])[0]["sha256"]
+        self.assertTrue(first_digest)
+        self.assertEqual(first_digest, second_digest)
         async with app.state.session_factory() as session:
             persisted = await session.scalar(
                 select(PostPhoto.sha256).where(PostPhoto.id == UUID(earlier["id"]))
             )
-        self.assertEqual(persisted, post_photos(page["items"][1])[0]["sha256"])
+        self.assertEqual(persisted, second_digest)
         status, _, month = await request(
             app, "GET", f"{PREFIX}/photo-archive?month=2019-10", bearer=member
         )
