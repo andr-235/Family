@@ -39,6 +39,11 @@ class PostsService:
     async def list(self, limit: int, offset: int) -> list[Post]:
         return await self.posts.list_visible(limit, offset)
 
+    async def unread_comments(
+        self, posts: list[Post], reader_id: UUID
+    ) -> dict[UUID, UUID]:
+        return await self.posts.unread_comments([post.id for post in posts], reader_id)
+
     async def get(self, post_id: UUID) -> Post:
         post = await self.posts.get_visible(post_id)
         if post is None:

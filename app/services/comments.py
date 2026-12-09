@@ -49,6 +49,14 @@ class CommentsService:
                 raise CommentForbiddenError
             await self.comments.remove(comment)
 
+    async def mark_read(self, post_id: UUID, through_id: UUID, reader_id: UUID) -> None:
+        async with self.begin():
+            await self._require_visible_post(post_id)
+            through = await self.comments.get(post_id, through_id)
+            if through is None:
+                raise CommentNotFoundError
+            await self.comments.mark_read(through, reader_id)
+
     async def _require_visible_post(self, post_id: UUID) -> None:
         if not await self.comments.lock_visible_post(post_id):
             raise PostNotFoundError

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.post import Post
@@ -32,6 +32,20 @@ class CommentsRepository:
             select(PostComment).where(
                 PostComment.post_id == post_id, PostComment.id == comment_id
             )
+        )
+
+    async def mark_read(self, through: PostComment, reader_id: UUID) -> None:
+        await self.session.execute(
+            update(PostComment)
+            .where(
+                PostComment.post_id == through.post_id,
+                PostComment.author_id != reader_id,
+                PostComment.read_by_other.is_(False),
+                tuple_(PostComment.created_at, PostComment.id)
+                <= tuple_(through.created_at, through.id),
+            )
+            .values(read_by_other=True)
+            .execution_options(synchronize_session=False)
         )
 
     def add(self, comment: PostComment) -> None:

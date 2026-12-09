@@ -32,6 +32,9 @@ class MemoryPosts:
         posts.sort(key=lambda post: (post.created_at, post.id), reverse=True)
         return posts[offset : offset + limit]
 
+    async def unread_comments(self, post_ids, reader_id):
+        return {}
+
     async def list_deleted(self, author_id, cutoff):
         posts = [
             post
@@ -267,6 +270,7 @@ class PostsApiTest(IsolatedAsyncioTestCase):
                 "updated_at",
                 "photos",
                 "hearted",
+                "unread_comment_id",
             },
         )
         url = POSTS + "/" + post["id"]

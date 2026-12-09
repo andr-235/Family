@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.post import Post
+from app.models.post_comment import PostComment
 from app.models.post_photo import PostPhoto
 
 
@@ -28,6 +29,33 @@ class PostsRepository:
             .offset(offset)
         )
         return list(rows)
+
+    async def unread_comments(
+        self, post_ids: list[UUID], reader_id: UUID
+    ) -> dict[UUID, UUID]:
+        if not post_ids:
+            return {}
+        newest = (
+            select(PostComment.id)
+            .where(
+                PostComment.post_id == Post.id,
+                PostComment.author_id != reader_id,
+                PostComment.read_by_other.is_(False),
+            )
+            .order_by(PostComment.created_at.desc(), PostComment.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        rows = await self.session.execute(
+            select(Post.id, newest).where(
+                Post.id.in_(post_ids), Post.deleted_at.is_(None)
+            )
+        )
+        return {
+            post_id: comment_id
+            for post_id, comment_id in rows
+            if comment_id is not None
+        }
 
     async def list_deleted(self, author_id: UUID, cutoff: datetime) -> list[Post]:
         rows = await self.session.scalars(

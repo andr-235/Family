@@ -311,11 +311,47 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             status, headers, items = await request(app, "GET", url, bearer=token)
             self.assertEqual((status, items), (200, [first, second]))
             self.assertEqual(headers.get(b"cache-control"), b"private, no-store")
+        await self._check_unread_comments(post_url, owner, member, first, second)
         second_url = f"{url}/{second['id']}"
         await self._status(403, "DELETE", second_url, bearer=owner)
         await self._status(204, "DELETE", second_url, bearer=member)
         await self._status(404, "DELETE", second_url, bearer=member)
         return [first]
+
+    async def _check_unread_comments(
+        self, post_url: str, owner: str, member: str, first: dict, second: dict
+    ) -> None:
+        comment_url = f"{post_url}/comments"
+
+        async def unread(reader: str) -> str | None:
+            code, _, data = await request(app, "GET", post_url, bearer=reader)
+            self.assertEqual(code, 200)
+            assert isinstance(data, dict)
+            return data["unread_comment_id"]
+
+        self.assertEqual(await unread(member), first["id"])
+        self.assertEqual(await unread(owner), second["id"])
+        code, _, feed = await request(app, "GET", POSTS, bearer=member)
+        self.assertEqual(code, 200)
+        assert isinstance(feed, dict)
+        self.assertEqual(feed["items"][0]["unread_comment_id"], first["id"])
+
+        code, _, later = await request(
+            app, "POST", comment_url, bearer=owner, payload={"text": "Arrived later"}
+        )
+        self.assertEqual(code, 201)
+        assert isinstance(later, dict)
+        await self._status(
+            204, "PUT", f"{comment_url}/{first['id']}/read", bearer=member
+        )
+        self.assertEqual(await unread(member), later["id"])
+        self.assertEqual(await unread(owner), second["id"])
+        for _ in range(2):
+            await self._status(
+                204, "PUT", f"{comment_url}/{later['id']}/read", bearer=member
+            )
+        self.assertIsNone(await unread(member))
+        await self._status(204, "DELETE", f"{comment_url}/{later['id']}", bearer=owner)
 
     async def _check_restore(
         self, owner: str, member: str, post: dict, removed_url: str, comments: list
