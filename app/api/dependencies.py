@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.utils.passwords import verify_password
+from app.infrastructure.login_limiter import LoginLimiter
 from app.infrastructure.photo_storage import PhotoStorage
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
@@ -42,6 +43,13 @@ async def get_auth_service(
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+async def get_login_limiter(request: Request) -> LoginLimiter | None:
+    return request.app.state.login_limiter
+
+
+LoginLimiterDep = Annotated[LoginLimiter | None, Depends(get_login_limiter)]
 
 
 def invalid_session() -> HTTPException:

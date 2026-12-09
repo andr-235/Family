@@ -52,6 +52,14 @@ class AuthSettings(_FileOnlySettings):
         super().__init__()
 
 
+class RedisSettings(_DotEnvSettings):
+    model_config = SettingsConfigDict(env_prefix="REDIS_")
+
+    url: SecretStr | None = None
+    login_max_failures: Annotated[int, Field(ge=1)] = 5
+    login_window_seconds: Annotated[int, Field(ge=1)] = 300
+
+
 class LoggingSettings(_FileOnlySettings):
     model_config = SettingsConfigDict(env_prefix="LOG_")
 

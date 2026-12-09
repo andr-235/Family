@@ -30,7 +30,7 @@ tasks:
   api:docker:up:
     desc: Собрать и запустить API в Docker
     cmds:
-      - docker compose up -d --wait --no-recreate db
+      - docker compose up -d --wait --no-recreate db redis
       - docker compose up -d --build --wait --no-deps api
 
   api:docker:stop:
