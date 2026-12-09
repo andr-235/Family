@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,6 +159,12 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                     rows = await session.execute(select(Account.role, Account.id))
                     ids = {role: account_id for role, account_id in rows}
                     owner, member = ids["owner"], ids["member"]
+                    # The invitation suite can create these accounts first.
+                    await session.execute(
+                        update(Account)
+                        .where(Account.id.in_([owner, member]))
+                        .values(created_at=now - timedelta(days=3), posts_seen_at=None)
+                    )
                     own = Post(id=uuid4(), author_id=owner, text="mine", created_at=now)
                     foreign = Post(
                         id=uuid4(), author_id=member, text="new", created_at=now
