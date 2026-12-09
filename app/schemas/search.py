@@ -13,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.schemas.pagination import OffsetPage
+
 MAX_SEARCH_OFFSET = 100_000
 
 
@@ -58,8 +60,6 @@ class SearchItem(BaseModel):
     created_at: AwareDatetime
 
 
-class SearchPage(BaseModel):
+class SearchPage(OffsetPage):
     items: list[SearchItem]
-    limit: int
-    offset: int
     has_more: bool

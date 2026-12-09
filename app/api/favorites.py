@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Response
 from app.api.dependencies import CurrentAccountDep, FavoritesServiceDep, PostsServiceDep
 from app.api.headers import PRIVATE_NO_STORE
 from app.api.posts import _post_response
+from app.schemas.pagination import next_offset_for
 from app.schemas.posts import FeedResponse
 
 router = APIRouter(prefix="/api/v1/me/favorites", tags=["favorites"])
@@ -20,13 +21,16 @@ async def list_favorites(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> FeedResponse:
-    posts = await service.list(account.id, limit, offset)
+    posts = await service.list(account.id, limit + 1, offset)
+    next_offset = next_offset_for(offset, limit, len(posts))
+    posts = posts[:limit]
     unread = await posts_service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
         items=[_post_response(post, unread.get(post.id)) for post in posts],
         limit=limit,
         offset=offset,
+        next_offset=next_offset,
     )
 
 

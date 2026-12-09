@@ -39,6 +39,16 @@ class MemoryPosts:
         )
         return posts[offset : offset + limit]
 
+    async def list_visible_cursor(self, limit, *, snapshot, after, pinned_id, first):
+        posts = await self.list_visible(len(self.posts), 0, pin_first=first)
+        return [
+            post
+            for post in posts
+            if post.id != pinned_id
+            and post.created_at <= snapshot
+            and (after is None or (post.created_at, post.id) < after)
+        ][:limit]
+
     async def lock_feed_pin(self):
         pass
 
@@ -241,16 +251,97 @@ class PostsApiTest(IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("PUT", pin, bearer="member"))[0], 204)
         _, _, feed = await self.call("GET", f"{POSTS}?pin_first=true&limit=1")
         self.assertEqual(
-            feed, {"items": [{**first, "pinned": True}], "limit": 1, "offset": 0}
+            feed,
+            {
+                "items": [{**first, "pinned": True}],
+                "limit": 1,
+                "offset": 0,
+                "next_offset": 1,
+                "previous_offset": None,
+            },
         )
         _, _, archive = await self.call("GET", f"{POSTS}?limit=1")
-        self.assertEqual(archive, {"items": [second], "limit": 1, "offset": 0})
+        self.assertEqual(
+            archive,
+            {
+                "items": [second],
+                "limit": 1,
+                "offset": 0,
+                "next_offset": 1,
+                "previous_offset": None,
+            },
+        )
         self.assertEqual((await self.call("DELETE", path))[0], 204)
         self.assertEqual((await self.call("PUT", pin))[0], 404)
         status, _, restored = await self.call("POST", f"{path}/restore")
         self.assertEqual(status, 200)
         assert isinstance(restored, dict)
         self.assertFalse(restored["pinned"])
+
+    async def test_cursor_uses_stable_boundary_despite_insert_delete_and_new_pin(
+        self,
+    ) -> None:
+        created_at = datetime.now(UTC) - timedelta(days=1)
+        author = self.accounts["owner"].id
+        pinned, older, second, first = (UUID(int=i) for i in range(1, 5))
+        for post_id in (second, older, pinned, first):
+            self.memory_posts.add(
+                Post(
+                    id=post_id,
+                    author_id=author,
+                    text=str(post_id),
+                    created_at=created_at,
+                    pinned=post_id == pinned,
+                    photos=[],
+                )
+            )
+        path = f"{POSTS}?pagination=cursor&limit=2"
+        status, headers, data = await self.call("GET", path)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        assert isinstance(data, dict)
+        self.assertNotIn("offset", data)
+        self.assertEqual(
+            [item["id"] for item in data["items"]], [str(pinned), str(first)]
+        )
+        self.assertTrue(data["items"][0]["pinned"])
+        self.assertIsInstance(data["next_cursor"], str)
+        self.memory_posts.posts[first].deleted_at = datetime.now(UTC)
+        self.memory_posts.posts[pinned].pinned = False
+        self.memory_posts.posts[older].pinned = True
+        self.memory_posts.add(
+            Post(
+                id=uuid4(),
+                author_id=author,
+                text="later",
+                photos=[],
+                pinned=False,
+                created_at=datetime.now(UTC) + timedelta(seconds=1),
+            )
+        )
+        status, _, page = await self.call("GET", f"{path}&cursor={data['next_cursor']}")
+        self.assertEqual(status, 200)
+        assert isinstance(page, dict)
+        self.assertEqual(
+            [item["id"] for item in page["items"]], [str(second), str(older)]
+        )
+        self.assertIsNone(page["next_cursor"])
+
+    async def test_feed_rejects_bad_cursor_and_mixed_modes(self) -> None:
+        for query in (
+            "pagination=cursor&cursor=eyJ9",
+            "pagination=cursor&cursor=a",
+            "pagination=cursor&cursor=",
+            "cursor=eyJ9",
+            "pagination=cursor&offset=1",
+            "pagination=cursor&archive=true",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((await self.call("GET", f"{POSTS}?{query}"))[0], 422)
+        self.repo.list_visible_cursor.assert_not_called()
+        self.assertEqual(
+            (await self.call("GET", f"{POSTS}?pagination=cursor", bearer=None))[0], 401
+        )
 
     async def test_cleanup_retries_failed_file_deletion(self) -> None:
         key = uuid4()
@@ -413,11 +504,33 @@ class PostsApiTest(IsolatedAsyncioTestCase):
         )
         self.assertEqual(status, 201)
         assert isinstance(first, dict) and isinstance(second, dict)
+        status, _, page = await self.call("GET", POSTS + "?limit=1", bearer="member")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            page,
+            {
+                "items": [second],
+                "limit": 1,
+                "offset": 0,
+                "next_offset": 1,
+                "previous_offset": None,
+            },
+        )
+        assert isinstance(page, dict)
         status, _, feed = await self.call(
-            "GET", POSTS + "?limit=1&offset=1", bearer="member"
+            "GET", POSTS + f"?limit=1&offset={page['next_offset']}", bearer="member"
         )
         self.assertEqual(status, 200)
-        self.assertEqual(feed, {"items": [first], "limit": 1, "offset": 1})
+        self.assertEqual(
+            feed,
+            {
+                "items": [first],
+                "limit": 1,
+                "offset": 1,
+                "next_offset": None,
+                "previous_offset": 0,
+            },
+        )
         self.assertEqual((await self.call("GET", POSTS + "?limit=101"))[0], 422)
         self.assertEqual((await self.call("GET", POSTS + "?offset=-1"))[0], 422)
         self.assertEqual(
@@ -491,7 +604,13 @@ class PostsApiTest(IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 (await self.call("GET", bearer=bearer))[2],
-                {"items": [], "limit": 20, "offset": 0},
+                {
+                    "items": [],
+                    "limit": 20,
+                    "offset": 0,
+                    "next_offset": None,
+                    "previous_offset": None,
+                },
             )
         self.assertEqual(len(list(self.root.iterdir())), 2)
 

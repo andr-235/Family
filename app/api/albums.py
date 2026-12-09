@@ -17,6 +17,7 @@ from app.schemas.albums import (
     AlbumPostsAdd,
     AlbumResponse,
 )
+from app.schemas.pagination import next_offset_for
 from app.schemas.posts import FeedResponse
 
 router = APIRouter(prefix="/api/v1", tags=["albums"])
@@ -83,13 +84,16 @@ async def list_album_posts(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> FeedResponse:
-    posts = await service.posts(album_id, limit, offset)
+    posts = await service.posts(album_id, limit + 1, offset)
+    next_offset = next_offset_for(offset, limit, len(posts))
+    posts = posts[:limit]
     unread = await posts_service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
         items=[_post_response(post, unread.get(post.id)) for post in posts],
         limit=limit,
         offset=offset,
+        next_offset=next_offset,
     )
 
 
@@ -113,7 +117,8 @@ async def list_album_candidates(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AlbumCandidatesResponse:
-    rows = await service.candidates(album_id, account.id, limit, offset)
+    rows = await service.candidates(album_id, account.id, limit + 1, offset)
+    next_offset = next_offset_for(offset, limit, len(rows))
     response.headers.update(PRIVATE_NO_STORE)
     return AlbumCandidatesResponse(
         items=[
@@ -128,10 +133,11 @@ async def list_album_candidates(
                 if album is not None
                 else None,
             )
-            for post, album in rows
+            for post, album in rows[:limit]
         ],
         limit=limit,
         offset=offset,
+        next_offset=next_offset,
     )
 
 

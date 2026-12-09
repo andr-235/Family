@@ -390,7 +390,17 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             app, "GET", f"{POSTS}?limit=1&offset=1", bearer=member
         )
         self.assertEqual(
-            (status, feed), (200, {"items": [edited], "limit": 1, "offset": 1})
+            (status, feed),
+            (
+                200,
+                {
+                    "items": [edited],
+                    "limit": 1,
+                    "offset": 1,
+                    "next_offset": None,
+                    "previous_offset": 0,
+                },
+            ),
         )
         await self._check_pin(post_url, owner, member)
         status, _, body = await request(app, "DELETE", post_url, bearer=owner)
@@ -436,7 +446,24 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             )
             self.assertEqual((await feed(token))[0]["id"], second_id)
 
+        cursor_path = f"{POSTS}?pagination=cursor&limit=1"
+        status, _, first_page = await request(app, "GET", cursor_path, bearer=owner)
+        self.assertEqual(status, 200)
+        assert isinstance(first_page, dict)
+        self.assertEqual([item["id"] for item in first_page["items"]], [first_id])
+        self.assertIsInstance(first_page["next_cursor"], str)
+
         await self._status(204, "PUT", second_url, bearer=owner)
+        status, _, second_page = await request(
+            app,
+            "GET",
+            f"{cursor_path}&cursor={first_page['next_cursor']}",
+            bearer=owner,
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(second_page, dict)
+        self.assertEqual([item["id"] for item in second_page["items"]], [second_id])
+        self.assertIsNone(second_page["next_cursor"])
         self.assertEqual(
             [item["id"] for item in await feed(member) if item["pinned"]], [second_id]
         )
@@ -698,7 +725,17 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
             app, "GET", f"{album_url}/posts", bearer=member
         )
         self.assertEqual(
-            (status, empty), (200, {"items": [], "limit": 20, "offset": 0})
+            (status, empty),
+            (
+                200,
+                {
+                    "items": [],
+                    "limit": 20,
+                    "offset": 0,
+                    "next_offset": None,
+                    "previous_offset": None,
+                },
+            ),
         )
 
         await self._status(

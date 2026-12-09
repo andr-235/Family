@@ -1,6 +1,7 @@
 from datetime import UTC
 
 from app.repositories.search import SearchRepository
+from app.schemas.pagination import next_offset_for
 from app.schemas.search import MAX_SEARCH_OFFSET, SearchItem, SearchPage, SearchQuery
 
 
@@ -17,6 +18,9 @@ class SearchService:
             limit=filters.limit + 1,
             offset=filters.offset,
         )
+        next_offset = next_offset_for(filters.offset, filters.limit, len(rows))
+        if next_offset is not None and next_offset > MAX_SEARCH_OFFSET:
+            next_offset = None
         return SearchPage(
             items=[
                 SearchItem(
@@ -29,8 +33,6 @@ class SearchService:
             ],
             limit=filters.limit,
             offset=filters.offset,
-            has_more=(
-                len(rows) > filters.limit
-                and filters.offset + filters.limit <= MAX_SEARCH_OFFSET
-            ),
+            has_more=next_offset is not None,
+            next_offset=next_offset,
         )

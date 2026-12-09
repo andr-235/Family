@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC
 from tempfile import TemporaryFile
-from typing import Annotated, BinaryIO
+from typing import Annotated, BinaryIO, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -21,7 +21,9 @@ from app.infrastructure.photo_storage import (
 from app.infrastructure.video_storage import MAX_VIDEO_BYTES, VIDEO_TYPES
 from app.models.post import Post
 from app.schemas.albums import AlbumResponse
+from app.schemas.pagination import next_offset_for
 from app.schemas.posts import (
+    CursorFeedResponse,
     FeedWithAlbumsResponse,
     PhotoResponse,
     PostResponse,
@@ -45,24 +47,45 @@ async def list_posts(
     archive_month: Annotated[
         str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     ] = None,
-) -> FeedWithAlbumsResponse:
+    pagination: Literal["offset", "cursor"] = "offset",
+    cursor: Annotated[
+        str | None, Query(min_length=1, max_length=512, pattern=r"^[A-Za-z0-9_-]+$")
+    ] = None,
+) -> FeedWithAlbumsResponse | CursorFeedResponse:
+    if (cursor is not None and pagination != "cursor") or (
+        pagination == "cursor" and (offset or archive or archive_month)
+    ):
+        raise HTTPException(422, "Курсор доступен только для основной ленты.")
+
+    next_cursor = None
+    next_offset = None
     if archive:
         if archive_month and archive_month.startswith("0000-"):
             raise HTTPException(422, "Некорректный год фотоархива.")
-        posts, digests = await service.archive(limit, offset, month=archive_month)
+        posts, digests = await service.archive(limit + 1, offset, month=archive_month)
+        next_offset = next_offset_for(offset, limit, len(posts))
+        posts = posts[:limit]
         unread = {}
     else:
-        posts = await service.list(limit, offset, pin_first=pin_first)
+        if pagination == "cursor":
+            posts, next_cursor = await service.list_cursor(limit, cursor)
+        else:
+            posts = await service.list(limit + 1, offset, pin_first=pin_first)
+            next_offset = next_offset_for(offset, limit, len(posts))
+            posts = posts[:limit]
         digests = {}
         unread = await service.unread_comments(posts, account.id)
     albums = {} if archive else await service.albums_for_posts(posts)
     response.headers.update(PRIVATE_NO_STORE)
-    result = FeedWithAlbumsResponse(
-        items=[
-            _post_response(post, unread.get(post.id), digests=digests) for post in posts
-        ],
-        limit=limit,
-        offset=offset,
+    items = [
+        _post_response(post, unread.get(post.id), digests=digests) for post in posts
+    ]
+    result = (
+        CursorFeedResponse(items=items, limit=limit, next_cursor=next_cursor)
+        if pagination == "cursor"
+        else FeedWithAlbumsResponse(
+            items=items, limit=limit, offset=offset, next_offset=next_offset
+        )
     )
     if albums:
         result.albums_by_post = {

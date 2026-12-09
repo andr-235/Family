@@ -59,6 +59,7 @@ class SearchApiTest(IsolatedAsyncioTestCase):
             assert isinstance(body, dict)
             self.assertEqual(body["has_more"], True)
             self.assertEqual((body["limit"], body["offset"]), (1, 2))
+            self.assertEqual((body["next_offset"], body["previous_offset"]), (3, 1))
             self.assertEqual(len(body["items"]), 1)
             item = body["items"][0]
             self.assertEqual(set(item), {"id", "text", "event_date", "created_at"})
@@ -117,7 +118,15 @@ class SearchApiTest(IsolatedAsyncioTestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(
-            body, {"items": [], "limit": 20, "offset": 0, "has_more": False}
+            body,
+            {
+                "items": [],
+                "limit": 20,
+                "offset": 0,
+                "has_more": False,
+                "next_offset": None,
+                "previous_offset": None,
+            },
         )
 
 

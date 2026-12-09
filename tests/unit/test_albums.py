@@ -114,7 +114,17 @@ class AlbumsTest(IsolatedAsyncioTestCase):
             ),
         )
         status, _, data = await request(app, "GET", album_posts, bearer="session")
-        self.assertEqual((status, data), (200, {"items": [], "limit": 20, "offset": 0}))
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            data,
+            {
+                "items": [],
+                "limit": 20,
+                "offset": 0,
+                "next_offset": None,
+                "previous_offset": None,
+            },
+        )
 
         status, _, data = await request(app, "GET", assignment, bearer="session")
         self.assertEqual((status, data), (200, {"album_id": str(album_id)}))

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from app.api.dependencies import CurrentAccountDep, PostsServiceDep
 from app.api.headers import PRIVATE_NO_STORE
 from app.api.posts import _post_response
+from app.schemas.pagination import next_offset_for
 from app.schemas.posts import FeedResponse
 
 router = APIRouter(prefix="/api/v1/memories", tags=["memories"])
@@ -26,11 +27,14 @@ async def list_memories(
         raise HTTPException(
             422, "Некорректная дата.", headers=PRIVATE_NO_STORE
         ) from None
-    posts = await service.memories(local_day, limit, offset)
+    posts = await service.memories(local_day, limit + 1, offset)
+    next_offset = next_offset_for(offset, limit, len(posts))
+    posts = posts[:limit]
     unread = await service.unread_comments(posts, account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return FeedResponse(
         items=[_post_response(post, unread.get(post.id)) for post in posts],
         limit=limit,
         offset=offset,
+        next_offset=next_offset,
     )

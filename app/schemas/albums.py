@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
+from app.schemas.pagination import OffsetPage
+
 
 class AlbumName(BaseModel):
     name: Annotated[
@@ -39,10 +41,8 @@ class AlbumCandidate(BaseModel):
     cover: AlbumCover | None
 
 
-class AlbumCandidatesResponse(BaseModel):
+class AlbumCandidatesResponse(OffsetPage):
     items: list[AlbumCandidate]
-    limit: int
-    offset: int
 
 
 class AlbumPostsAdd(BaseModel):
