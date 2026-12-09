@@ -27,6 +27,14 @@ class ExportsRepository:
         )
         return list(rows)
 
+    async def selected_visible_photos(self, photo_ids: list[UUID]) -> list[PostPhoto]:
+        rows = await self.session.scalars(
+            select(PostPhoto)
+            .join(Post, Post.id == PostPhoto.post_id)
+            .where(PostPhoto.id.in_(photo_ids), Post.deleted_at.is_(None))
+        )
+        return list(rows)
+
     async def visible_text_bytes(self, limit: int) -> int:
         sizes = (
             select(func.octet_length(Post.text).label("size"))

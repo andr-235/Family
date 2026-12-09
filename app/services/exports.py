@@ -14,6 +14,8 @@ from app.repositories.exports import ExportsRepository
 from app.services.errors import AlbumNotFoundError
 
 MAX_ALBUM_PHOTOS = 250
+MAX_SELECTED_PHOTOS = 20
+MAX_SELECTION_BYTES = 128 * 1024 * 1024
 MAX_EXPORT_POSTS = 2_000
 MAX_EXPORT_ATTACHMENTS = 2_000
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
@@ -48,11 +50,24 @@ class ExportsService:
             raise EmptyAlbumError
         if len(photos) > MAX_ALBUM_PHOTOS:
             raise ArchiveLimitError
-        entries = [
+        return await self._write(output, self._numbered_photos(photos))
+
+    async def selected_zip(self, photo_ids: list[UUID], output: BinaryIO) -> int:
+        async with self.begin():
+            photos = await self.repo.selected_visible_photos(photo_ids)
+        by_id = {photo.id: photo for photo in photos}
+        if any(photo_id not in by_id for photo_id in photo_ids):
+            raise FileNotFoundError
+        entries = self._numbered_photos([by_id[photo_id] for photo_id in photo_ids])
+        if sum(entry.size for entry in entries) > MAX_SELECTION_BYTES:
+            raise ArchiveLimitError
+        return await self._write(output, entries)
+
+    def _numbered_photos(self, photos: list[PostPhoto]) -> list[ArchiveEntry]:
+        return [
             self._photo_entry(photo, f"photo-{index:03d}")
             for index, photo in enumerate(photos, start=1)
         ]
-        return await self._write(output, entries)
 
     async def family_zip(self, output: BinaryIO) -> int:
         async with self.begin():

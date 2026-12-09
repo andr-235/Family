@@ -182,3 +182,78 @@ class ExportsTest(IsolatedAsyncioTestCase):
         with ZipFile(BytesIO(body)) as archive:
             self.assertEqual(archive.namelist(), ["manifest.json"])
             self.assertEqual(loads(archive.read("manifest.json"))["posts"], [])
+
+    async def test_selected_photos_for_both_roles_keep_selection_order(self) -> None:
+        second = SimpleNamespace(
+            id=uuid4(), content_type="image/png", storage_key=uuid4(), size_bytes=3
+        )
+        self.storage.path(second.storage_key).write_bytes(b"png")
+        self.repo.selected_visible_photos.return_value = [self.photo, second]
+        for role in ("owner", "member"):
+            status, headers, body = await request(
+                app,
+                "POST",
+                "/api/v1/photo-archive/selection.zip",
+                bearer=role,
+                payload={"photo_ids": [str(second.id), str(self.photo.id)]},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(headers[b"content-type"], b"application/zip")
+            self.assertEqual(headers[b"cache-control"], b"private, no-store")
+            self.assertEqual(int(headers[b"content-length"]), len(body))
+            with ZipFile(BytesIO(body)) as archive:
+                self.assertEqual(
+                    archive.namelist(), ["photo-001.png", "photo-002.heic"]
+                )
+                self.assertEqual(archive.read("photo-001.png"), b"png")
+                self.assertEqual(archive.read("photo-002.heic"), self.original)
+        self.repo.selected_visible_photos.assert_awaited_with(
+            [second.id, self.photo.id]
+        )
+
+    async def test_selection_rejects_bad_shape_and_unauthenticated_access(self) -> None:
+        url = "/api/v1/photo-archive/selection.zip"
+        photo_id = str(self.photo.id)
+        status, _, _ = await request(
+            app, "POST", url, payload={"photo_ids": [photo_id]}
+        )
+        self.assertEqual(status, 401)
+        for ids in (
+            [],
+            [photo_id, photo_id],
+            ["not-a-uuid"],
+            [str(uuid4()) for _ in range(21)],
+        ):
+            with self.subTest(ids=ids):
+                status, _, _ = await request(
+                    app, "POST", url, bearer="member", payload={"photo_ids": ids}
+                )
+                self.assertEqual(status, 422)
+        status, _, _ = await request(
+            app,
+            "POST",
+            url,
+            bearer="member",
+            payload={"photo_ids": ["x" * 4096]},
+        )
+        self.assertEqual(status, 413)
+        self.repo.selected_visible_photos.assert_not_awaited()
+
+    async def test_selection_never_returns_partial_zip(self) -> None:
+        url = "/api/v1/photo-archive/selection.zip"
+        ids = {"photo_ids": [str(self.photo.id), str(uuid4())]}
+        self.repo.selected_visible_photos.return_value = [self.photo]
+        status, headers, body = await request(
+            app, "POST", url, bearer="member", payload=ids
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        self.assertIn("detail", body)
+
+        ids["photo_ids"].pop()
+        with patch("app.services.exports.MAX_SELECTION_BYTES", 1):
+            status, _, _ = await request(app, "POST", url, bearer="member", payload=ids)
+            self.assertEqual(status, 413)
+        self.storage.path(self.photo.storage_key).unlink()
+        status, _, _ = await request(app, "POST", url, bearer="member", payload=ids)
+        self.assertEqual(status, 404)
