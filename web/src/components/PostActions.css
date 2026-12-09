@@ -48,7 +48,7 @@
   text-align: left;
 }
 .post-actions-menu button + button { box-shadow: 0 -1px 0 #e6d9fc13; }
-.post-actions-menu button:last-child, .post-delete-dialog .post-delete-confirm { color: #ffb6c1; }
+.post-actions-menu .post-action-delete, .post-delete-dialog .post-delete-confirm { color: #ffb6c1; }
 .post-actions-menu button:hover:not(:disabled) { background: #e6d9fc16; }
 .post-actions-menu button:disabled { opacity: 0.5; }
 

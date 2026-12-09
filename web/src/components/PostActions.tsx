@@ -1,4 +1,4 @@
-import { Ellipsis, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useRef } from 'react'
 import { Button } from './Button'
 import './PostActions.css'
@@ -8,11 +8,12 @@ type Props = {
   deleting: boolean
   pinned: boolean
   onPin: () => void
+  onAlbum?: () => void
   onEdit?: () => void
   onDelete?: () => void
 }
 
-export function PostActions({ busy, deleting, pinned, onPin, onEdit, onDelete }: Props) {
+export function PostActions({ busy, deleting, pinned, onPin, onAlbum, onEdit, onDelete }: Props) {
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -55,10 +56,17 @@ export function PostActions({ busy, deleting, pinned, onPin, onEdit, onDelete }:
             {pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />}
             {pinned ? 'Открепить' : 'Закрепить'}
           </Button>
+          {onAlbum && <Button variant="plain" disabled={busy} onClick={() => {
+            if (menu.current) menu.current.open = false
+            trigger.current?.focus()
+            onAlbum()
+          }}>
+            <FolderOpen size={17} aria-hidden="true" /> В альбом…
+          </Button>}
           {onEdit && <Button variant="plain" disabled={busy} onClick={onEdit}>
             <Pencil size={17} aria-hidden="true" /> Редактировать
           </Button>}
-          {onDelete && <Button variant="plain" disabled={busy} onClick={askToDelete}>
+          {onDelete && <Button variant="plain" className="post-action-delete" disabled={busy} onClick={askToDelete}>
             <Trash2 size={17} aria-hidden="true" /> Удалить
           </Button>}
         </div>

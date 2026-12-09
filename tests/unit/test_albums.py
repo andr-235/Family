@@ -1,0 +1,110 @@
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+from app.api.dependencies import (
+    get_albums_service,
+    get_auth_service,
+    get_posts_service,
+)
+from app.repositories.albums import AlbumsRepository
+from app.services.albums import AlbumsService
+from app.services.errors import (
+    AlbumNotFoundError,
+    PostForbiddenError,
+    PostNotFoundError,
+)
+from main import app
+from tests.http_helpers import request
+
+
+@asynccontextmanager
+async def transaction():
+    yield
+
+
+class AlbumsTest(IsolatedAsyncioTestCase):
+    async def test_author_is_required_to_move_or_remove_a_post(self) -> None:
+        post_id, owner, other, album_id = (uuid4() for _ in range(4))
+        repo = Mock(spec_set=AlbumsRepository)
+        repo.get_post_author.return_value = owner
+        repo.exists.return_value = True
+        service = AlbumsService(repo, transaction)
+
+        with self.assertRaises(PostForbiddenError):
+            await service.set_assignment(post_id, other, album_id)
+        repo.assign.assert_not_awaited()
+
+        await service.set_assignment(post_id, owner, album_id)
+        repo.get_post_author.assert_awaited_with(post_id, lock=True)
+        repo.assign.assert_awaited_once_with(post_id, album_id)
+
+        await service.set_assignment(post_id, owner, None)
+        repo.assign.assert_awaited_with(post_id, None)
+
+        repo.exists.return_value = False
+        with self.assertRaises(AlbumNotFoundError):
+            await service.set_assignment(post_id, owner, album_id)
+        repo.get_post_author.return_value = None
+        with self.assertRaises(PostNotFoundError):
+            await service.set_assignment(post_id, owner, None)
+        self.assertEqual(repo.assign.await_count, 2)
+
+    async def test_album_routes_validate_input_and_require_session(self) -> None:
+        auth, albums, posts = AsyncMock(), AsyncMock(), AsyncMock()
+        author_id, album_id, post_id = (uuid4() for _ in range(3))
+        auth.current_account.return_value = SimpleNamespace(id=author_id, role="member")
+        albums.create.return_value = SimpleNamespace(id=album_id, name="Поездка")
+        albums.list.return_value = [albums.create.return_value]
+        albums.posts.return_value = []
+        albums.get_assignment.return_value = album_id
+        posts.unread_comments.return_value = {}
+        app.dependency_overrides[get_auth_service] = lambda: auth
+        app.dependency_overrides[get_albums_service] = lambda: albums
+        app.dependency_overrides[get_posts_service] = lambda: posts
+        self.addCleanup(app.dependency_overrides.clear)
+        albums_url = "/api/v1/albums"
+        album_posts = f"{albums_url}/{album_id}/posts"
+        assignment = f"/api/v1/posts/{post_id}/album"
+
+        for method, url, payload in (
+            ("GET", albums_url, None),
+            ("POST", albums_url, {"name": "Поездка"}),
+            ("GET", album_posts, None),
+            ("GET", assignment, None),
+            ("PUT", assignment, {"album_id": None}),
+        ):
+            self.assertEqual((await request(app, method, url, payload=payload))[0], 401)
+
+        for name in (" ", "a" * 81, "bad\x00"):
+            status, _, _ = await request(
+                app, "POST", albums_url, bearer="session", payload={"name": name}
+            )
+            self.assertEqual(status, 422)
+        albums.create.assert_not_awaited()
+        status, headers, data = await request(
+            app, "POST", albums_url, bearer="session", payload={"name": " Поездка "}
+        )
+        self.assertEqual(
+            (status, data), (201, {"id": str(album_id), "name": "Поездка"})
+        )
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        albums.create.assert_awaited_once_with("Поездка")
+
+        status, _, data = await request(app, "GET", albums_url, bearer="session")
+        self.assertEqual(
+            (status, data), (200, [{"id": str(album_id), "name": "Поездка"}])
+        )
+        status, _, data = await request(app, "GET", album_posts, bearer="session")
+        self.assertEqual((status, data), (200, {"items": [], "limit": 20, "offset": 0}))
+
+        status, _, data = await request(app, "GET", assignment, bearer="session")
+        self.assertEqual((status, data), (200, {"album_id": str(album_id)}))
+        status, headers, data = await request(
+            app, "PUT", assignment, bearer="session", payload={"album_id": None}
+        )
+        self.assertEqual((status, data), (204, None))
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        albums.set_assignment.assert_awaited_once_with(post_id, author_id, None)
