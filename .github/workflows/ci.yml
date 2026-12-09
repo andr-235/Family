@@ -128,6 +128,8 @@ jobs:
           uv run --no-sync python -m unittest -v
           tests.integration.test_invitations
           tests.integration.test_posts
+          tests.integration.test_storage
+          tests.integration.test_search
 
       - name: Prepare isolated HTTP test database
         env:
@@ -160,7 +162,7 @@ jobs:
   compose:
     name: Docker Compose
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,3 +187,11 @@ jobs:
         run: |
           docker build --tag family-ci-api .
           docker run --rm --entrypoint ffprobe family-ci-api -version
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.6"
+          enable-cache: true
+
+      - name: Restore a synthetic Family backup in isolated Docker volumes
+        run: uv run --locked python -m scripts.check_family_backup

@@ -74,6 +74,23 @@ test('two family accounts invite, publish a photo, delete and restore the post',
       await expectPhoto(member)
     })
 
+    await test.step('The member can find the post and view storage usage', async () => {
+      await member.getByRole('button', { name: 'Поиск по записям' }).click()
+      await member.getByRole('searchbox', { name: 'Слова в записи' }).fill('Синтетическое')
+      await member.getByRole('button', { name: 'Найти', exact: true }).click()
+      await member.getByRole('button', { name: new RegExp(caption) }).click()
+      await expectPhoto(member)
+      await member.getByRole('button', { name: 'Назад к поиску' }).click()
+      await expect(member.getByRole('searchbox', { name: 'Слова в записи' }))
+        .toHaveValue('Синтетическое')
+      await member.getByRole('button', { name: 'Назад в ленту' }).click()
+      await member.getByRole('button', { name: 'Профиль', exact: true }).click()
+      await member.getByRole('button', { name: 'Место в хранилище' }).click()
+      const report = member.getByRole('region', { name: 'Оригиналы фото и видео' })
+      await expect(report.getByText('Всего оригиналов')).toBeVisible()
+      await expect(report.getByText(png.length + ' Б', { exact: true })).toHaveCount(2)
+    })
+
     await test.step('Deletion immediately hides the post from both feeds', async () => {
       await testPost(owner).getByLabel('Действия с записью').click()
       await testPost(owner).getByRole('button', { name: 'Удалить', exact: true }).click()
