@@ -1,12 +1,15 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 from loguru import logger
+from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.api.dependencies import get_auth_service, get_invitations_service
+from app.infrastructure.login_limiter import LoginLimiter
 from app.services.errors import InvalidInvitationError, InvitationConflictError
 from main import app
 from tests.http_helpers import request
@@ -26,8 +29,10 @@ class ApiTest(IsolatedAsyncioTestCase):
         app.dependency_overrides[get_auth_service] = lambda: self.auth
         app.dependency_overrides[get_invitations_service] = lambda: self.invitations
         app.state.invitation_public_origin = "https://family.example"
+        app.state.login_limiter = None
         self.addCleanup(app.dependency_overrides.clear)
         self.addCleanup(delattr, app.state, "invitation_public_origin")
+        self.addCleanup(delattr, app.state, "login_limiter")
 
     async def test_health_is_public_and_has_no_internal_details(self) -> None:
         # The app has no startup database session in this test.
@@ -92,6 +97,53 @@ class ApiTest(IsolatedAsyncioTestCase):
         self.assertNotIn("test-secret", str(data))
         assert isinstance(data, dict)
         self.assertEqual(set(data["detail"][0]), {"loc", "msg", "type"})
+
+    async def test_login_still_works_when_redis_is_unavailable(self) -> None:
+        client = MagicMock(spec=Redis)
+        pipe = MagicMock()
+        client.pipeline.return_value.__aenter__.return_value = pipe
+        pipe.execute = AsyncMock(side_effect=RedisConnectionError("private address"))
+        client.delete = AsyncMock(side_effect=RedisConnectionError("private address"))
+        app.state.login_limiter = LoginLimiter(client, 5, 300)
+
+        logs: list[str] = []
+        sink = logger.add(logs.append, format="{message}")
+        self.addCleanup(logger.remove, sink)
+        path = "/api/v1/auth/login"
+        payload = {"login": "private-login", "password": "private-password"}
+
+        self.auth.login.return_value = None
+        self.assertEqual((await request(app, "POST", path, payload=payload))[0], 401)
+        self.auth.login.return_value = (
+            "session",
+            datetime.now(UTC) + timedelta(hours=1),
+        )
+        self.assertEqual((await request(app, "POST", path, payload=payload))[0], 200)
+
+        entries = "".join(logs)
+        self.assertIn("Redis unavailable", entries)
+        for value in (*payload.values(), "private address"):
+            self.assertNotIn(value, entries)
+
+    async def test_login_limit_returns_retry_after_without_checking_password(
+        self,
+    ) -> None:
+        client = MagicMock(spec=Redis)
+        pipe = MagicMock()
+        client.pipeline.return_value.__aenter__.return_value = pipe
+        pipe.execute = AsyncMock(return_value=[b"5", 1201])
+        app.state.login_limiter = LoginLimiter(client, 5, 300)
+
+        status, headers, _ = await request(
+            app,
+            "POST",
+            "/api/v1/auth/login",
+            payload={"login": "owner", "password": "test-secret"},
+        )
+        self.assertEqual(status, 429)
+        self.assertEqual(headers[b"retry-after"], b"2")
+        self.auth.login.assert_not_awaited()
+        pipe.incr.assert_not_called()
 
     async def test_me_and_logout(self) -> None:
         self.assertEqual((await request(app, "GET", "/api/v1/me"))[0], 401)

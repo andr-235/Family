@@ -98,6 +98,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - "6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,6 +140,7 @@ jobs:
       - name: Test HTTP API startup migrations and CORS
         env:
           POSTGRES_DB: family_http_ci
+          REDIS_URL: redis://127.0.0.1:6379/0
           CORS_ALLOWED_ORIGINS: '["https://family.example"]'
         run: |
           cat > .env <<'EOF'
@@ -159,5 +169,7 @@ jobs:
           docker compose -f compose.yaml -f compose.private.yaml config --format json |
             jq -e '((.services.db.ports // []) | length == 0) and
                    ((.services.api.ports // []) | length == 0) and
+                   (.services.redis != null) and
+                   ((.services.redis.ports // []) | length == 0) and
                    ((.services.web.ports | length) == 1) and
                    (.services.web.ports[0].host_ip == "127.0.0.1")'

@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import timedelta
 from pathlib import Path
 
@@ -8,12 +8,19 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from loguru import logger
+from redis.asyncio import Redis
 from sqlalchemy.engine import Connection
 
-from app.core.config import AuthSettings, InvitationSettings, MediaSettings
+from app.core.config import (
+    AuthSettings,
+    InvitationSettings,
+    MediaSettings,
+    RedisSettings,
+)
 from app.core.db import create_session_factory, open_db_engine
 from app.core.logger import configure_logging
 from app.core.maintenance import purge_posts_periodically
+from app.infrastructure.login_limiter import LoginLimiter
 from app.infrastructure.photo_storage import PhotoStorage
 
 
@@ -33,7 +40,24 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     app.state.invitation_public_origin = InvitationSettings().public_origin
     storage = PhotoStorage(MediaSettings().root)
     app.state.photo_storage = storage
-    async with open_db_engine() as engine:
+    redis = RedisSettings()
+    client = (
+        Redis.from_url(
+            redis.url.get_secret_value(),
+            socket_connect_timeout=0.25,
+            socket_timeout=0.25,
+        )
+        if redis.url is not None
+        else None
+    )
+    app.state.login_limiter = (
+        LoginLimiter(client, redis.login_max_failures, redis.login_window_seconds)
+        if client is not None
+        else None
+    )
+
+    redis_context = client if client is not None else nullcontext()
+    async with open_db_engine() as engine, redis_context:
         async with engine.begin() as connection:
             await connection.run_sync(_upgrade_database)
 

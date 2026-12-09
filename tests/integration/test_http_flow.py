@@ -43,6 +43,7 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
     async def test_family_workflow(self) -> None:
         await self._bootstrap_owner()
         owner = await self._login("owner")
+        await self._check_login_limit()
         owner_id = await self._check_sessions(owner)
         member = await self._invite_member(owner)
         await self._check_posts(owner, owner_id, member)
@@ -98,6 +99,39 @@ class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
         token = data["access_token"]
         assert isinstance(token, str)
         return token
+
+    async def _check_login_limit(self) -> None:
+        path = f"{PREFIX}/auth/login"
+
+        # Four failures followed by a successful login must clear the counter.
+        for _ in range(4):
+            await self._status(
+                401, "POST", path, payload={"login": "owner", "password": "wrong"}
+            )
+        await self._login("owner")
+        await self._status(
+            401, "POST", path, payload={"login": " Owner ", "password": "wrong"}
+        )
+
+        for _ in range(5):
+            await self._status(
+                401,
+                "POST",
+                path,
+                payload={"login": " Not-Registered ", "password": "wrong"},
+            )
+
+        last_wait = 300
+        for login in ("not-registered", "NOT-REGISTERED"):
+            status, headers, _ = await request(
+                app, "POST", path, payload={"login": login, "password": "wrong"}
+            )
+            self.assertEqual(status, 429)
+            wait = int(headers[b"retry-after"])
+            self.assertTrue(1 <= wait <= last_wait)
+            last_wait = wait
+
+        await self._login("owner")
 
     async def _check_sessions(self, owner: str) -> str:
         login = f"{PREFIX}/auth/login"
