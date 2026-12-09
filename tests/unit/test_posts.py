@@ -105,6 +105,59 @@ class PostsApiTest(IsolatedAsyncioTestCase):
     async def call(self, method, path=POSTS, *, bearer: str | None = "owner", **kwargs):
         return await request(app, method, path, bearer=bearer, **kwargs)
 
+    @patch("app.infrastructure.video_storage._probe", return_value=1250)
+    async def test_video_is_private_seekable_and_restored(self, _probe: Mock) -> None:
+        mp4 = b"\0\0\0\x14ftypisom\0\0\0\0mp42"
+        status, _, created = await self.call("POST", form=[("video", mp4)])
+        self.assertEqual(status, 201)
+        assert isinstance(created, dict)
+        video = created["video"]
+        url = video["url"]
+        post = f"{POSTS}/{created['id']}"
+        self.assertEqual(video["duration_ms"], 1250)
+        self.assertEqual((await self.call("GET", url, bearer=None))[0], 401)
+        status, headers, data = await self.call(
+            "GET", url, bearer="member", extra_headers=((b"range", b"bytes=4-7"),)
+        )
+        self.assertEqual(status, 206)
+        self.assertEqual(data, b"ftyp")
+        self.assertEqual(headers[b"content-range"], b"bytes 4-7/20")
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        self.assertEqual(headers[b"content-type"], b"video/mp4")
+
+        remove = [("remove_video", "true")]
+        self.assertEqual(
+            (await self.call("PATCH", post, bearer="member", form=remove))[0], 403
+        )
+        self.assertEqual((await self.call("PATCH", post, form=remove))[0], 422)
+        self.assertEqual((await self.call("DELETE", post))[0], 204)
+        self.assertEqual((await self.call("GET", url, bearer="member"))[0], 404)
+        status, _, restored = await self.call("POST", f"{post}/restore")
+        self.assertEqual(status, 200)
+        assert isinstance(restored, dict)
+        self.assertEqual(restored["video"], video)
+        self.assertEqual((await self.call("GET", url, bearer="member"))[2], mp4)
+        self.assertEqual(
+            (await self.call("PATCH", post, form=[("text", "kept")]))[0], 200
+        )
+
+        status, _, replaced = await self.call("PATCH", post, form=[("video", mp4)])
+        self.assertEqual(status, 200)
+        assert isinstance(replaced, dict)
+        self.assertNotEqual(replaced["video"]["id"], video["id"])
+        self.assertEqual((await self.call("GET", url))[0], 404)
+        self.assertFalse((self.root / UUID(video["id"]).hex).exists())
+        self.assertEqual((await self.call("PATCH", post, form=remove))[0], 200)
+        self.assertEqual((await self.call("GET", replaced["video"]["url"]))[0], 404)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    async def test_invalid_video_cleans_up_prepared_photos(self) -> None:
+        status, _, _ = await self.call(
+            "POST", form=[("photos", png()), ("video", png())]
+        )
+        self.assertEqual(status, 415)
+        self.assertEqual(list(self.root.iterdir()), [])
+
     async def test_event_date_is_optional_and_editable_by_author_only(self) -> None:
         status, _, first = await self.call(
             "POST", form=[("text", "older post"), ("event_date", "2024-02-29")]
@@ -203,7 +256,10 @@ class PostsApiTest(IsolatedAsyncioTestCase):
         key = uuid4()
         path = self.service.storage.path(key)
         path.mkdir()
-        post = Post(id=uuid4(), photos=[PostPhoto(storage_key=key)])
+        video_key = uuid4()
+        video_path = self.service.storage.path(video_key)
+        video_path.write_bytes(b"video")
+        post = Post(id=uuid4(), photos=[PostPhoto(storage_key=key)], video_key=video_key)
         repo = Mock(spec_set=PostsRepository)
         repo.lock_expired.return_value = [post]
         cleanup = PostsService(repo, self.service.storage, transaction)
@@ -214,6 +270,7 @@ class PostsApiTest(IsolatedAsyncioTestCase):
             self.assertEqual(await cleanup.purge_expired(), 0)
             repo.lock_expired.assert_awaited_once_with(now - timedelta(days=7), 50)
             repo.remove.assert_not_awaited()
+        self.assertFalse(video_path.exists())
 
         path.rmdir()
         self.assertEqual(await cleanup.purge_expired(), 1)
@@ -381,6 +438,7 @@ class PostsApiTest(IsolatedAsyncioTestCase):
                 "created_at",
                 "event_date",
                 "updated_at",
+                "video",
                 "photos",
                 "hearted",
                 "unread_comment_id",

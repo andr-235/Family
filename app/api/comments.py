@@ -4,7 +4,7 @@ from fastapi import APIRouter, Response
 
 from app.api.dependencies import CommentsServiceDep, CurrentAccountDep
 from app.api.headers import PRIVATE_NO_STORE
-from app.schemas.comments import CommentCreate, CommentResponse
+from app.schemas.comments import CommentCreate, CommentEdit, CommentResponse
 
 router = APIRouter(prefix="/api/v1/posts/{post_id}/comments", tags=["comments"])
 
@@ -32,7 +32,9 @@ async def create_comment(
     service: CommentsServiceDep,
     response: Response,
 ) -> CommentResponse:
-    comment = await service.create(post_id, account.id, payload.text)
+    comment = await service.create(
+        post_id, account.id, payload.text, reply_to_id=payload.reply_to_id
+    )
     response.headers.update(PRIVATE_NO_STORE)
     return CommentResponse.model_validate(comment, from_attributes=True)
 
@@ -41,7 +43,7 @@ async def create_comment(
 async def edit_comment(
     post_id: UUID,
     comment_id: UUID,
-    payload: CommentCreate,
+    payload: CommentEdit,
     account: CurrentAccountDep,
     service: CommentsServiceDep,
     response: Response,

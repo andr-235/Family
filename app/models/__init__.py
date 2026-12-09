@@ -6,6 +6,7 @@ from app.models.post import Post
 from app.models.post_comment import PostComment
 from app.models.post_favorite import PostFavorite
 from app.models.post_photo import PostPhoto
+from app.models.profile_avatar import ProfileAvatar
 from app.models.session import LoginSession
 
 __all__ = [
@@ -19,4 +20,5 @@ __all__ = [
     "PostComment",
     "PostFavorite",
     "PostPhoto",
+    "ProfileAvatar",
 ]

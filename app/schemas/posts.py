@@ -29,6 +29,14 @@ class PhotoResponse(BaseModel):
     content_type: str
 
 
+class VideoResponse(BaseModel):
+    id: UUID
+    url: str
+    content_type: str
+    size_bytes: int
+    duration_ms: int
+
+
 class PostResponse(BaseModel):
     id: UUID
     author_id: UUID
@@ -37,6 +45,7 @@ class PostResponse(BaseModel):
     event_date: date | None
     updated_at: AwareDatetime | None
     photos: list[PhotoResponse]
+    video: VideoResponse | None = None
     hearted: bool
     pinned: bool
     unread_comment_id: UUID | None = None

@@ -15,9 +15,11 @@ from app.core.db import open_db_engine
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoStorage
 from app.models.account import Account
 from app.models.post import Post
+from app.models.post_comment import PostComment
 from app.models.post_favorite import PostFavorite
 from app.repositories.favorites import FavoritesRepository
 from app.repositories.posts import PostsRepository
+from app.repositories.whats_new import WhatsNewRepository
 from app.services.errors import PostForbiddenError, PostNotFoundError
 from app.services.favorites import FavoritesService
 from app.services.posts import PostsService
@@ -136,6 +138,105 @@ class PostsIntegrationTest(IsolatedAsyncioTestCase):
                         await self._exercise(session, storage)
                 finally:
                     await outer.rollback()
+
+    async def test_whats_new_is_private_and_only_advances_posts_seen(self) -> None:
+        now = datetime.now(UTC)
+        async with open_db_engine() as engine, engine.connect() as connection:
+            outer = await connection.begin()
+            try:
+                async with AsyncSession(connection) as session:
+                    for role in ("owner", "member"):
+                        await session.execute(
+                            insert(Account)
+                            .values(
+                                login=f"whats-new-{role}",
+                                role=role,
+                                password_hash="unused",
+                                created_at=now - timedelta(days=3),
+                            )
+                            .on_conflict_do_nothing()
+                        )
+                    rows = await session.execute(select(Account.role, Account.id))
+                    ids = {role: account_id for role, account_id in rows}
+                    owner, member = ids["owner"], ids["member"]
+                    own = Post(id=uuid4(), author_id=owner, text="mine", created_at=now)
+                    foreign = Post(
+                        id=uuid4(), author_id=member, text="new", created_at=now
+                    )
+                    older = Post(
+                        id=uuid4(),
+                        author_id=member,
+                        text="before",
+                        created_at=now - timedelta(days=1),
+                    )
+                    hidden = Post(
+                        id=uuid4(),
+                        author_id=member,
+                        text="hidden",
+                        created_at=now,
+                        deleted_at=now,
+                    )
+                    session.add_all([own, foreign, older, hidden])
+                    await session.flush()
+                    unread = PostComment(
+                        id=uuid4(),
+                        post_id=own.id,
+                        author_id=member,
+                        text="unread",
+                        created_at=now,
+                    )
+                    session.add_all(
+                        [
+                            unread,
+                            PostComment(
+                                id=uuid4(),
+                                post_id=foreign.id,
+                                author_id=owner,
+                                text="own",
+                                created_at=now,
+                            ),
+                            PostComment(
+                                id=uuid4(),
+                                post_id=own.id,
+                                author_id=member,
+                                text="read",
+                                read_by_other=True,
+                                created_at=now,
+                            ),
+                            PostComment(
+                                id=uuid4(),
+                                post_id=hidden.id,
+                                author_id=member,
+                                text="hidden",
+                                created_at=now,
+                            ),
+                        ]
+                    )
+                    await session.flush()
+
+                    repo = WhatsNewRepository(session)
+                    self.assertEqual(
+                        [post.id for post in await repo.posts(owner, 20)],
+                        [foreign.id, older.id],
+                    )
+                    self.assertEqual(
+                        [comment.id for comment in await repo.comments(owner, 20)],
+                        [unread.id],
+                    )
+                    self.assertFalse(await repo.mark_posts_seen(owner, own.id))
+                    self.assertFalse(await repo.mark_posts_seen(owner, hidden.id))
+                    self.assertTrue(await repo.mark_posts_seen(owner, foreign.id))
+                    self.assertTrue(await repo.mark_posts_seen(owner, older.id))
+                    self.assertEqual(await repo.posts(owner, 20), [])
+                    self.assertEqual(
+                        [post.id for post in await repo.posts(member, 20)], [own.id]
+                    )
+                    self.assertEqual(
+                        [comment.id for comment in await repo.comments(owner, 20)],
+                        [unread.id],
+                    )
+            finally:
+                await outer.rollback()
 
     async def test_memories_use_event_date_or_utc_publication_and_exclude_deleted(
         self,

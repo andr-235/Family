@@ -10,6 +10,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.infrastructure.photo_storage import PhotoStorage, StoredPhoto
 from app.infrastructure.photo_zip import write_photo_zip
+from app.infrastructure.video_storage import StoredVideo, save_video
 from app.models.album import Album
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
@@ -87,9 +88,10 @@ class PostsService:
         uploads: list[BinaryIO],
         *,
         event_date: date | None = None,
+        video: BinaryIO | None = None,
     ) -> Post:
         text = _post_text(text)
-        _validate_content(text, len(uploads))
+        _validate_content(text, len(uploads), video is not None)
         post = Post(
             id=uuid4(),
             author_id=author_id,
@@ -98,7 +100,12 @@ class PostsService:
             created_at=datetime.now(UTC),
         )
         stored = await asyncio.to_thread(self.storage.save, uploads)
+        video_key: UUID | None = None
         try:
+            if video is not None:
+                saved = await asyncio.to_thread(save_video, self.storage, video)
+                video_key = saved.key
+                _set_video(post, saved)
             async with self.begin():
                 post.photos = [
                     _new_photo(photo, position)
@@ -106,7 +113,7 @@ class PostsService:
                 ]
                 self.posts.add(post)
         except Exception as exc:
-            await self._discard_failed_uploads(stored, exc)
+            await self._discard_failed_uploads(stored, video_key, exc)
             raise
         return post
 
@@ -119,19 +126,27 @@ class PostsService:
         uploads: list[BinaryIO],
         *,
         event_date: date | Literal[""] | None = None,
+        video: BinaryIO | None = None,
+        remove_video: bool = False,
     ) -> Post:
+        if video is not None and remove_video:
+            raise InvalidPostError("Нельзя одновременно загрузить и удалить видео.")
         stored: list[StoredPhoto] = []
+        video_key: UUID | None = None
         removed: list[UUID] = []
         try:
             async with self.begin():
                 post = await self._lock_owned(post_id, author_id)
                 next_text = post.text if text is None else _post_text(text)
+                has_video = video is not None or (
+                    post.video_key is not None and not remove_video
+                )
                 if order is None:
                     if uploads:
                         raise InvalidPostError("Укажи порядок новых фотографий.")
-                    _validate_content(next_text, len(post.photos))
+                    _validate_content(next_text, len(post.photos), has_video)
                 else:
-                    _validate_content(next_text, len(order))
+                    _validate_content(next_text, len(order), has_video)
                     old = {photo.id: photo for photo in post.photos}
                     _validate_order(order, old.keys(), len(uploads))
                     stored = await asyncio.to_thread(self.storage.save, uploads)
@@ -146,12 +161,22 @@ class PostsService:
                         photos.append(photo)
                     post.photos = photos
                     removed = [photo.storage_key for photo in old.values()]
+                if video is not None or remove_video:
+                    if post.video_key is not None:
+                        removed.append(post.video_key)
+                    saved = (
+                        await asyncio.to_thread(save_video, self.storage, video)
+                        if video is not None
+                        else None
+                    )
+                    video_key = saved.key if saved else None
+                    _set_video(post, saved)
                 post.text = next_text
                 if event_date is not None:
                     post.event_date = event_date or None
                 post.updated_at = datetime.now(UTC)
         except Exception as exc:
-            await self._discard_failed_uploads(stored, exc)
+            await self._discard_failed_uploads(stored, video_key, exc)
             raise
         await asyncio.to_thread(self.storage.remove, removed)
         return post
@@ -200,6 +225,8 @@ class PostsService:
         async with self.begin():
             for post in await self.posts.lock_expired(cutoff, limit):
                 keys = [photo.storage_key for photo in post.photos]
+                if post.video_key is not None:
+                    keys.append(post.video_key)
                 # Keep the expired row as a retry record until all files are gone.
                 if await asyncio.to_thread(self.storage.remove, keys):
                     await self.posts.remove(post)
@@ -230,6 +257,12 @@ class PostsService:
             raise PostNotFoundError
         return self.storage.path(photo.storage_key), photo.content_type
 
+    async def video(self, post_id: UUID, video_key: UUID) -> tuple[Path, str]:
+        post = await self.get(post_id)
+        if post.video_key != video_key or post.video_content_type is None:
+            raise PostNotFoundError
+        return self.storage.path(video_key), post.video_content_type
+
     async def _lock_owned(self, post_id: UUID, author_id: UUID) -> Post:
         post = await self._lock_visible(post_id)
         if post.author_id != author_id:
@@ -243,17 +276,25 @@ class PostsService:
         return post
 
     async def _discard_failed_uploads(
-        self, photos: list[StoredPhoto], error: Exception
+        self, photos: list[StoredPhoto], video_key: UUID | None, error: Exception
     ) -> None:
         # A dropped connection during COMMIT may mean the commit succeeded.
         if not (isinstance(error, DBAPIError) and error.connection_invalidated):
-            await asyncio.to_thread(
-                self.storage.remove, [photo.key for photo in photos]
-            )
+            keys = [photo.key for photo in photos]
+            if video_key is not None:
+                keys.append(video_key)
+            await asyncio.to_thread(self.storage.remove, keys)
 
 
 def restore_deadline(deleted_at: datetime) -> datetime:
     return deleted_at.astimezone(UTC) + RESTORE_WINDOW
+
+
+def _set_video(post: Post, video: StoredVideo | None) -> None:
+    post.video_key = video.key if video else None
+    post.video_content_type = video.content_type if video else None
+    post.video_size_bytes = video.size_bytes if video else None
+    post.video_duration_ms = video.duration_ms if video else None
 
 
 def _new_photo(photo: StoredPhoto, position: int) -> PostPhoto:
@@ -275,11 +316,11 @@ def _post_text(text: str | None) -> str | None:
     return text
 
 
-def _validate_content(text: str | None, photo_count: int) -> None:
+def _validate_content(text: str | None, photo_count: int, has_video: bool) -> None:
     if photo_count > MAX_PHOTOS:
         raise InvalidPostError("Не больше 10 фотографий в посте.")
-    if not text and not photo_count:
-        raise InvalidPostError("Добавь текст или фотографию.")
+    if not text and not photo_count and not has_video:
+        raise InvalidPostError("Добавь текст, фотографию или видео.")
 
 
 def _validate_order(

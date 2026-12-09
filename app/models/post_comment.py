@@ -21,5 +21,7 @@ class PostComment(Base):
     post_id: Mapped[UUID] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
     author_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
     text: Mapped[str] = mapped_column(Text)
+    # Keep the reference after deletion without retaining any quoted text.
+    reply_to_id: Mapped[UUID | None]
     read_by_other: Mapped[bool] = mapped_column(server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

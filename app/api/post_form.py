@@ -18,18 +18,25 @@ async def post_form(
     request: Request, *, editing: bool = False
 ) -> AsyncGenerator[
     tuple[
-        str | None, date | Literal[""] | None, list[UUID | int] | None, list[BinaryIO]
+        str | None,
+        date | Literal[""] | None,
+        list[UUID | int] | None,
+        list[BinaryIO],
+        BinaryIO | None,
+        bool,
     ]
 ]:
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
     if content_type.lower() != "multipart/form-data":
         raise HTTPException(422, "Ожидается multipart/form-data.")
 
-    fields = {"text", "photos", "event_date"}
+    fields = {"text", "photos", "event_date", "video"}
     if editing:
-        fields.add("photo_order")
+        fields.update(("photo_order", "remove_video"))
     try:
-        form = await request.form(max_files=MAX_PHOTOS, max_fields=3 if editing else 2)
+        form = await request.form(
+            max_files=MAX_PHOTOS + 1, max_fields=4 if editing else 2
+        )
     except StarletteHTTPException as exc:
         if exc.status_code != 400:
             raise
@@ -57,7 +64,16 @@ async def post_form(
             if not isinstance(item, UploadFile):
                 raise HTTPException(422, "Поле photos должно содержать файлы.")
             uploads.append(item.file)
-        yield text, event_date, order, uploads
+        videos = form.getlist("video")
+        video = None
+        if videos:
+            if len(videos) != 1 or not isinstance(videos[0], UploadFile):
+                raise HTTPException(422, "Можно загрузить только одно видео.")
+            video = videos[0].file
+        remove_video = _text_field(form, "remove_video")
+        if remove_video not in (None, "true") or (video is not None and remove_video):
+            raise HTTPException(422, "Некорректное действие с видео.")
+        yield text, event_date, order, uploads, video, remove_video == "true"
     finally:
         await form.close()
 
@@ -89,6 +105,7 @@ def _event_date(form: FormData) -> date | Literal[""] | None:
 def multipart_schema(*, editing: bool = False) -> dict:
     properties = {
         "text": {"type": "string"},
+        "video": {"type": "string", "format": "binary"},
         "event_date": {
             "type": "string",
             "description": "ГГГГ-ММ-ДД; пустая строка сбрасывает дату.",
@@ -100,6 +117,7 @@ def multipart_schema(*, editing: bool = False) -> dict:
         },
     }
     if editing:
+        properties["remove_video"] = {"type": "string", "enum": ["true"]}
         properties["photo_order"] = {
             "type": "string",
             "description": 'JSON: [{"id":"<uuid>"},{"upload":0}]',

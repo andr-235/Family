@@ -10,6 +10,7 @@ async def request(
     path,
     *,
     payload=None,
+    raw_body: bytes | None = None,
     bearer: str | None = None,
     form=None,
     extra_headers: tuple[tuple[bytes, bytes], ...] = (),
@@ -17,6 +18,9 @@ async def request(
     path, _, query = path.partition("?")
     body = json.dumps(payload).encode() if payload is not None else b""
     headers = [(b"content-type", b"application/json")] if body else []
+    if raw_body is not None:
+        body = raw_body
+        headers = [(b"content-type", b"application/octet-stream")]
     if form is not None:
         body = multipart_body(form)
         headers.append((b"content-type", b"multipart/form-data; boundary=family-test"))

@@ -14,7 +14,10 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 WORKDIR /app
-RUN install -d -m 0700 -o 10001 -g 10001 /data/photos
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o 10001 -g 10001 /data/photos
 COPY --from=dependencies /app/.venv /app/.venv
 COPY main.py alembic.ini pyproject.toml ./
 COPY app ./app

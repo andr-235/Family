@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, StringConstraints
 
 
-class CommentCreate(BaseModel):
+class CommentEdit(BaseModel):
     text: Annotated[
         str,
         StringConstraints(
@@ -13,8 +13,13 @@ class CommentCreate(BaseModel):
     ]
 
 
+class CommentCreate(CommentEdit):
+    reply_to_id: UUID | None = None
+
+
 class CommentResponse(BaseModel):
     id: UUID
     author_id: UUID
     text: str
     created_at: AwareDatetime
+    reply_to_id: UUID | None
