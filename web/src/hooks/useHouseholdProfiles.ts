@@ -10,6 +10,7 @@ export function useHouseholdProfiles() {
 
 export function useHouseholdProfilesState(token: string) {
   const [profiles, setProfiles] = useState<HouseholdProfile[]>([])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [avatars, setAvatars] = useState<Record<string, string>>({})
   const pending = useRef<AbortController | null>(null)
 
@@ -17,6 +18,7 @@ export function useHouseholdProfilesState(token: string) {
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
+    setStatus((current) => current === 'error' ? 'loading' : current)
     try {
       const next = await listHouseholdProfiles(token, controller.signal)
       if (!controller.signal.aborted) {
@@ -24,9 +26,10 @@ export function useHouseholdProfilesState(token: string) {
           item.id === next[index].id && item.display_name === next[index].display_name
           && item.avatar_revision === next[index].avatar_revision
         ) ? current : next)
+        setStatus('ready')
       }
     } catch {
-      // Profile information is optional for displaying the existing feed.
+      if (!controller.signal.aborted) setStatus('error')
     } finally {
       if (pending.current === controller) pending.current = null
     }
@@ -65,6 +68,7 @@ export function useHouseholdProfilesState(token: string) {
 
   return {
     profiles,
+    status,
     refresh,
     avatarFor: (revision: string | null | undefined) => revision ? avatars[revision] : undefined,
   }

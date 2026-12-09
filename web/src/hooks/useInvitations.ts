@@ -3,7 +3,7 @@ import { HttpError } from '../api/client'
 import { acceptInvitation, issueInvitation } from '../api/invitations'
 import type { Invitation } from '../api/invitations'
 
-export function useIssueInvitation(token: string) {
+export function useIssueInvitation(token: string, onAlreadyJoined?: () => void) {
   const [invitation, setInvitation] = useState<Invitation | null>(null)
   const [error, setError] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
@@ -11,6 +11,17 @@ export function useIssueInvitation(token: string) {
   const request = useRef<AbortController | null>(null)
 
   useEffect(() => () => request.current?.abort(), [])
+
+  useEffect(() => {
+    if (!invitation) return
+    const delay = Math.max(0, Date.parse(invitation.expires_at) - Date.now())
+    const timer = window.setTimeout(() => {
+      setInvitation(null)
+      setCopyStatus('')
+      setError('Срок ссылки истёк. Создай новое приглашение.')
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [invitation])
 
   async function issue() {
     if (request.current || invitation) return
@@ -29,6 +40,7 @@ export function useIssueInvitation(token: string) {
         : status === 401 || status === 403
           ? 'Приглашение может создать только вошедший владелец.'
           : 'Не удалось создать приглашение. Попробуй ещё раз.')
+      if (status === 409) onAlreadyJoined?.()
     } finally {
       request.current = null
       if (!controller.signal.aborted) setBusy(false)
@@ -48,7 +60,7 @@ export function useIssueInvitation(token: string) {
       await navigator.clipboard.writeText(invitation.invite_url)
       setCopyStatus('Ссылка скопирована.')
     } catch {
-      setCopyStatus('Скопируй ссылку из поля вручную.')
+      setCopyStatus('Открой «Показать ссылку» и скопируй её вручную.')
     }
   }
 

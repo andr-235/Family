@@ -2,19 +2,8 @@ import { ChevronLeft } from 'lucide-react'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/PageHeader'
 import { useStorageUsage } from '../hooks/useStorageUsage'
+import { formatBytes } from '../storage/formatBytes'
 import './StorageUsage.css'
-
-const units = ['Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ']
-const quantity = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 })
-
-function formatBytes(bytes: number) {
-  let index = 0
-  while (bytes >= 1024 && index < units.length - 1) {
-    bytes /= 1024
-    index++
-  }
-  return `${quantity.format(bytes)} ${units[index]}`
-}
 
 export function StorageUsage({ token, onBack }: { token: string; onBack: () => void }) {
   const { result, reload } = useStorageUsage(token)

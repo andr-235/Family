@@ -13,7 +13,20 @@
 }
 .invitation-form > .invitation-back:hover:not(:disabled) { color: var(--ink); }
 .profile-invitation { display: grid; gap: 8px; min-width: 0; }
-.profile-invitation p { margin: 0; font-size: 0.875rem; line-height: 1.5; }
+.profile-family { display: grid; gap: 8px; min-width: 0; }
+.profile-family h2 { margin: 0; font-size: 1.0625rem; }
+.profile-family p { margin: 0; color: #cec3d7; font-size: 0.875rem; line-height: 1.5; }
+.profile-family-member { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.profile-family .profile-family-action { justify-self: start; min-height: 44px; margin: 0; }
+.profile-invitation-details summary {
+  box-sizing: border-box;
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+  color: #cec3d7;
+  font-size: 0.875rem;
+}
 .invitation-copy-status:empty { display: none; }
 :is(.invitation-form, .profile-invitation) .invitation-error { color: #ffb6c1; }
 
