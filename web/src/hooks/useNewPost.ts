@@ -14,6 +14,7 @@ type DraftPhoto = Preview | { id: string }
 export function useNewPost(token: string, accountId: string, onPublished: () => void, post?: Post) {
   const [photos, setPhotos] = useState<DraftPhoto[]>(() => post?.photos.map(({ id }) => ({ id })) ?? [])
   const [text, setText] = useState(post?.text ?? '')
+  const [eventDate, setEventDate] = useState(post?.event_date ?? '')
   const [busy, setBusy] = useState(false)
   const [loadingDraft, setLoadingDraft] = useState(!post)
   const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'unavailable'>('saving')
@@ -37,6 +38,7 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
       if (cancelled) return
       if (draft) {
         setText(draft.text)
+        setEventDate(draft.eventDate ?? '')
         setPhotos(draft.files.map((file) => {
           const url = URL.createObjectURL(file)
           previews.current.add(url)
@@ -49,12 +51,13 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
     return () => { cancelled = true }
   }, [accountId, post])
 
-  function saveDraft(nextText: string, nextPhotos: DraftPhoto[]) {
+  function saveDraft(nextText: string, nextPhotos: DraftPhoto[], nextDate = eventDate) {
     if (post) return
     const version = ++latestSave.current
     const files = nextPhotos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
     setDraftStatus('saving')
-    void savePostDraft(accountId, nextText || files.length ? { text: nextText, files } : null)
+    const draft = nextText || files.length || nextDate ? { text: nextText, files, eventDate: nextDate } : null
+    void savePostDraft(accountId, draft)
       .then((saved) => {
         if (version === latestSave.current) setDraftStatus(saved ? 'saved' : 'unavailable')
       })
@@ -66,7 +69,8 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
     previews.current.clear()
     setPhotos([])
     setText('')
-    saveDraft('', [])
+    setEventDate('')
+    saveDraft('', [], '')
   }
 
   function addPhotos(event: ChangeEvent<HTMLInputElement>) {
@@ -127,13 +131,20 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
     saveDraft(value, photos)
   }
 
+  function changeEventDate(value: string) {
+    if (loadingDraft || request.current) return
+    setEventDate(value)
+    saveDraft(text, photos, value)
+  }
+
   const trimmedText = text.trim()
   const changedText = trimmedText !== (post?.text ?? '')
+  const changedDate = eventDate !== (post?.event_date ?? '')
   const changedPhotos = Boolean(post && (
     photos.length !== post.photos.length
     || photos.some((photo, index) => !('id' in photo) || photo.id !== post.photos[index]?.id)
   ))
-  const canPublish = Boolean((trimmedText || photos.length) && (!post || changedText || changedPhotos))
+  const canPublish = Boolean((trimmedText || photos.length) && (!post || changedText || changedPhotos || changedDate))
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -147,11 +158,11 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
         await updatePost(
           token, post.id, changedText ? trimmedText : undefined,
           changedPhotos ? photos.map((photo) => 'file' in photo ? photo.file : photo) : undefined,
-          controller.signal,
+          controller.signal, changedDate ? eventDate : undefined,
         )
       } else {
         const files = photos.flatMap((photo) => 'file' in photo ? [photo.file] : [])
-        await createPost(token, trimmedText, files, controller.signal)
+        await createPost(token, trimmedText, files, controller.signal, eventDate)
         if (!(await savePostDraft(accountId, null))) {
           toast.warning('Запись опубликована, но не удалось удалить сохранённый черновик.')
         }
@@ -174,7 +185,7 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
   }
 
   return {
-    photos, text, busy: busy || loadingDraft, canPublish,
+    photos, text, eventDate, changeEventDate, busy: busy || loadingDraft, canPublish,
     draftStatus, loadingDraft, discardDraft,
     addPhotos, removePhoto, movePhoto, changeText, publish,
   }

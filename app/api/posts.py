@@ -51,8 +51,10 @@ async def publish_post(
     request: Request,
     response: Response,
 ) -> PostResponse:
-    async with post_form(request) as (text, _order, files):
-        post = await service.create(account.id, text, files)
+    async with post_form(request) as (text, event_date, _order, files):
+        post = await service.create(
+            account.id, text, files, event_date=event_date or None
+        )
     response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post)
 
@@ -82,8 +84,10 @@ async def edit_post(
     request: Request,
     response: Response,
 ) -> PostResponse:
-    async with post_form(request, editing=True) as (text, order, files):
-        post = await service.edit(post_id, account.id, text, order, files)
+    async with post_form(request, editing=True) as (text, event_date, order, files):
+        post = await service.edit(
+            post_id, account.id, text, order, files, event_date=event_date
+        )
     unread = await service.unread_comments([post], account.id)
     response.headers.update(PRIVATE_NO_STORE)
     return _post_response(post, unread.get(post.id))
@@ -188,6 +192,7 @@ def _post_response(post: Post, unread_comment_id: UUID | None = None) -> PostRes
         id=post.id,
         author_id=post.author_id,
         text=post.text,
+        event_date=post.event_date,
         created_at=post.created_at.astimezone(UTC),
         updated_at=post.updated_at.astimezone(UTC)
         if post.updated_at is not None

@@ -13,10 +13,10 @@ type Props = { token: string; accountId: string; onBack: () => void; onPublished
 export function NewPost({ token, accountId, onBack, onPublished, post }: Props) {
   const reduceMotion = useReducedMotion()
   const {
-    photos, text, busy, canPublish, draftStatus, loadingDraft, discardDraft,
+    photos, text, eventDate, changeEventDate, busy, canPublish, draftStatus, loadingDraft, discardDraft,
     addPhotos, removePhoto, movePhoto, changeText, publish,
   } = useNewPost(token, accountId, onPublished, post)
-  const hasDraft = !post && (text.length > 0 || photos.length > 0)
+  const hasDraft = !post && (text.length > 0 || photos.length > 0 || eventDate !== '')
 
   return (
     <main>
@@ -64,6 +64,18 @@ export function NewPost({ token, accountId, onBack, onPublished, post }: Props) 
           <textarea value={text} onChange={changeText} readOnly={busy} rows={4}
             placeholder="Подпись (необязательно)" />
         </label>
+        <div className="new-post-event">
+          <label htmlFor="post-event-date">Дата события <span>(необязательно)</span></label>
+          <div className="new-post-event-control">
+            <input id="post-event-date" type="date" value={eventDate} disabled={busy}
+              min="0001-01-01" max="9999-12-31"
+              onChange={(event) => changeEventDate(event.currentTarget.value)} />
+            {eventDate && (
+              <Button className="new-post-discard" variant="plain" disabled={busy}
+                onClick={() => changeEventDate('')}>Убрать дату</Button>
+            )}
+          </div>
+        </div>
         {!post && draftStatus === 'unavailable' && (
           <p className="new-post-draft-status" role="status">
             Не удалось обновить черновик в браузере. После перезагрузки изменения могут пропасть.

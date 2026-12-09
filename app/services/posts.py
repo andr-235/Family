@@ -1,9 +1,9 @@
 import asyncio
 from collections.abc import Callable, Iterable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import DBAPIError
@@ -53,12 +53,21 @@ class PostsService:
         return post
 
     async def create(
-        self, author_id: UUID, text: str | None, uploads: list[BinaryIO]
+        self,
+        author_id: UUID,
+        text: str | None,
+        uploads: list[BinaryIO],
+        *,
+        event_date: date | None = None,
     ) -> Post:
         text = _post_text(text)
         _validate_content(text, len(uploads))
         post = Post(
-            id=uuid4(), author_id=author_id, text=text, created_at=datetime.now(UTC)
+            id=uuid4(),
+            author_id=author_id,
+            text=text,
+            event_date=event_date,
+            created_at=datetime.now(UTC),
         )
         stored = await asyncio.to_thread(self.storage.save, uploads)
         try:
@@ -80,6 +89,8 @@ class PostsService:
         text: str | None,
         order: list[UUID | int] | None,
         uploads: list[BinaryIO],
+        *,
+        event_date: date | Literal[""] | None = None,
     ) -> Post:
         stored: list[StoredPhoto] = []
         removed: list[UUID] = []
@@ -108,6 +119,8 @@ class PostsService:
                     post.photos = photos
                     removed = [photo.storage_key for photo in old.values()]
                 post.text = next_text
+                if event_date is not None:
+                    post.event_date = event_date or None
                 post.updated_at = datetime.now(UTC)
         except Exception as exc:
             await self._discard_failed_uploads(stored, exc)

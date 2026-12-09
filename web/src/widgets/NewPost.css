@@ -106,6 +106,21 @@
 .post-photo-order button:focus-visible { outline: 2px solid #d5b8ef; outline-offset: -2px; }
 .post-photo-order button:disabled { color: #b2a1bf69; }
 
+.new-post-event { display: grid; gap: 8px; }
+.new-post-event label span { color: #bfb6c8; }
+.new-post-event-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.new-post-event input {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #413747;
+  border-radius: 12px;
+  background: #181722;
+  color: var(--ink);
+  color-scheme: dark;
+  font: inherit;
+}
+
 .new-post-draft {
   display: flex;
   flex-wrap: wrap;

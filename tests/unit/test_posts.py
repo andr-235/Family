@@ -102,6 +102,77 @@ class PostsApiTest(IsolatedAsyncioTestCase):
     async def call(self, method, path=POSTS, *, bearer: str | None = "owner", **kwargs):
         return await request(app, method, path, bearer=bearer, **kwargs)
 
+    async def test_event_date_is_optional_and_editable_by_author_only(self) -> None:
+        status, _, first = await self.call(
+            "POST", form=[("text", "older post"), ("event_date", "2024-02-29")]
+        )
+        self.assertEqual(status, 201)
+        assert isinstance(first, dict)
+        self.assertEqual(first["event_date"], "2024-02-29")
+
+        status, _, second = await self.call("POST", form=[("text", "recent post")])
+        self.assertEqual(status, 201)
+        assert isinstance(second, dict)
+        self.assertIsNone(second["event_date"])
+
+        path = f"{POSTS}/{first['id']}"
+        status, _, changed = await self.call(
+            "PATCH",
+            path,
+            form=[
+                ("event_date", "2020-05-02"),
+                ("text", "edited"),
+                ("photo_order", "[]"),
+            ],
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(changed, dict)
+        self.assertEqual(changed["event_date"], "2020-05-02")
+        status, _, retained = await self.call(
+            "PATCH", path, form=[("text", "another edit")]
+        )
+        self.assertEqual(status, 200)
+        assert isinstance(retained, dict)
+        self.assertEqual(retained["event_date"], "2020-05-02")
+
+        _, _, feed = await self.call("GET")
+        assert isinstance(feed, dict)
+        self.assertEqual(feed["items"], [second, retained])
+        self.assertEqual(
+            (
+                await self.call(
+                    "PATCH", path, bearer="member", form=[("event_date", "")]
+                )
+            )[0],
+            403,
+        )
+        status, _, cleared = await self.call("PATCH", path, form=[("event_date", "")])
+        self.assertEqual(status, 200)
+        assert isinstance(cleared, dict)
+        self.assertIsNone(cleared["event_date"])
+        self.assertEqual(cleared["created_at"], first["created_at"])
+
+    async def test_event_date_rejects_invalid_values_and_cannot_replace_content(
+        self,
+    ) -> None:
+        for value in (
+            "2025-02-29",
+            "20240229",
+            "2024-W09-4",
+            "2024-02-29T12:00:00",
+            " 2024-03-01",
+        ):
+            with self.subTest(value=value):
+                status, _, _ = await self.call(
+                    "POST", form=[("text", "caption"), ("event_date", value)]
+                )
+                self.assertEqual(status, 422)
+        for form in (
+            [("event_date", "2024-03-01")],
+            [("event_date", "2024-03-01"), ("event_date", "2024-03-02")],
+        ):
+            self.assertEqual((await self.call("POST", form=form))[0], 422)
+
     async def test_pin_is_shared_but_only_prioritised_in_feed(self) -> None:
         _, _, first = await self.call("POST", form=[("text", "older")])
         _, _, second = await self.call(
@@ -305,6 +376,7 @@ class PostsApiTest(IsolatedAsyncioTestCase):
                 "author_id",
                 "text",
                 "created_at",
+                "event_date",
                 "updated_at",
                 "photos",
                 "hearted",
