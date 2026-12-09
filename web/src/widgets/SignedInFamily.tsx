@@ -4,9 +4,9 @@ import type { Account, Session } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { FamilyScreens } from './FamilyScreens'
 
-type Props = { session: Session; account: Account; busy: boolean; onLogout: () => void }
+type Props = { session: Session; account: Account; busy: boolean; linkedPostId?: string; onLogout: () => void }
 
-export default function SignedInFamily({ session, account, busy, onLogout }: Props) {
+export default function SignedInFamily({ session, account, busy, linkedPostId, onLogout }: Props) {
   const [queryClient] = useState(() => new QueryClient())
 
   useEffect(() => useAuthStore.subscribe((state) => {
@@ -18,7 +18,7 @@ export default function SignedInFamily({ session, account, busy, onLogout }: Pro
 
   return (
     <QueryClientProvider client={queryClient}>
-      <FamilyScreens token={session.access_token} account={account} busy={busy} onLogout={onLogout} />
+      <FamilyScreens token={session.access_token} account={account} busy={busy} linkedPostId={linkedPostId} onLogout={onLogout} />
     </QueryClientProvider>
   )
 }

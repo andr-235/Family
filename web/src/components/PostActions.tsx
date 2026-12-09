@@ -1,11 +1,13 @@
-import { Download, Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
-import { useRef } from 'react'
+import { Download, Ellipsis, FolderOpen, Link2, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { toast } from 'sonner'
 import { usePostZip } from '../hooks/usePostZip'
 import { Button } from './Button'
 import './PostActions.css'
 
 type Props = {
+  postId?: string
   busy: boolean
   deleting: boolean
   pinned: boolean
@@ -17,11 +19,30 @@ type Props = {
   onDelete?: () => void
 }
 
-export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, favorite, onEdit, onDelete }: Props) {
+export function PostActions({ postId, busy, deleting, pinned, onPin, onAlbum, zip, favorite, onEdit, onDelete }: Props) {
   const { download, downloading } = usePostZip()
   const menu = useRef<HTMLDetailsElement>(null)
   const trigger = useRef<HTMLElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
+  const [manualLink, setManualLink] = useState('')
+
+  function closeMenu() {
+    if (menu.current) menu.current.open = false
+    trigger.current?.focus({ preventScroll: true })
+  }
+
+  async function copyPostLink() {
+    if (!postId) return
+    const url = new URL(`/posts/${encodeURIComponent(postId)}`, window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(url)
+      closeMenu()
+      toast.success('Ссылка на запись скопирована.')
+    } catch {
+      setManualLink(url)
+      toast.info('Буфер обмена недоступен. Скопируй ссылку из поля.')
+    }
+  }
 
   function askToDelete() {
     dialog.current?.showModal()
@@ -62,6 +83,11 @@ export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, favor
             {pinned ? 'Открепить' : 'Закрепить'}
           </Button>
           {favorite}
+          {postId && <Button variant="plain" disabled={busy} onClick={() => void copyPostLink()}>
+            <Link2 size={17} aria-hidden="true" /> Скопировать ссылку
+          </Button>}
+          {manualLink && <input className="post-action-share-url" aria-label="Ссылка на запись"
+            readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} />}
           {onAlbum && <Button variant="plain" disabled={busy} onClick={() => {
             if (menu.current) menu.current.open = false
             trigger.current?.focus()
@@ -74,7 +100,10 @@ export function PostActions({ busy, deleting, pinned, onPin, onAlbum, zip, favor
             <Download size={17} aria-hidden="true" />
             {downloading ? 'Готовим ZIP…' : 'Скачать все фото (ZIP)'}
           </Button>}
-          {onEdit && <Button variant="plain" disabled={busy} onClick={onEdit}>
+          {onEdit && <Button variant="plain" disabled={busy} onClick={() => {
+            closeMenu()
+            onEdit()
+          }}>
             <Pencil size={17} aria-hidden="true" /> Редактировать
           </Button>}
           {onDelete && <Button variant="plain" className="post-action-delete" disabled={busy} onClick={askToDelete}>

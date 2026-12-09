@@ -8,7 +8,7 @@ import { StoredPhotoPreview } from '../components/StoredPhotoPreview'
 import { isHeif, photoLimit, useNewPost } from '../hooks/useNewPost'
 import './NewPost.css'
 
-type Props = { token: string; accountId: string; onBack: () => void; onPublished: () => void; post?: Post }
+type Props = { token: string; accountId: string; onBack: () => void; onPublished: (post?: Post) => void; post?: Post }
 
 export function NewPost({ token, accountId, onBack, onPublished, post }: Props) {
   const reduceMotion = useReducedMotion()

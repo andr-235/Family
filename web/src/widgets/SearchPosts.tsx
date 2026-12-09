@@ -30,9 +30,9 @@ export function SearchPosts({ token, account, onBack }: Props) {
   })
   const results = useInfiniteQuery({
     queryKey: ['search-posts', account.id, submitted],
-    initialPageParam: 0,
+    initialPageParam: null as number | null,
     queryFn: ({ pageParam, signal }) => searchPosts(token, submitted ?? emptyFilters, pageParam, signal),
-    getNextPageParam: (last) => last.has_more ? last.offset + last.limit : undefined,
+    getNextPageParam: (last) => last.next_offset,
     enabled: submitted !== null,
     retry: false,
     gcTime: 0,

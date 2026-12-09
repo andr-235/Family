@@ -1,4 +1,5 @@
 import { api, bearerHeaders } from './client'
+import type { OffsetPage } from './pagination'
 import type { Post } from './posts'
 
 export type Album = { id: string; name: string; cover?: { post_id: string; photo_id: string } | null }
@@ -28,10 +29,10 @@ export async function deleteAlbum(token: string, albumId: string, signal: AbortS
   await api.delete(`/albums/${encodeURIComponent(albumId)}`, { headers: bearerHeaders(token), signal })
 }
 
-export async function getAlbumPosts(token: string, albumId: string, offset: number, signal: AbortSignal) {
-  const { data } = await api.get<{ items: Post[]; limit: number; offset: number }>(
+export async function getAlbumPosts(token: string, albumId: string, offset: number | null, signal: AbortSignal) {
+  const { data } = await api.get<OffsetPage<Post>>(
     `/albums/${encodeURIComponent(albumId)}/posts`, {
-      headers: bearerHeaders(token), params: { offset }, signal,
+      headers: bearerHeaders(token), params: { offset: offset ?? undefined }, signal,
     },
   )
   return data
@@ -58,10 +59,10 @@ export type AlbumCandidate = {
   cover: {post_id: string; photo_id: string} | null
 }
 
-export async function getAlbumCandidates(token: string, albumId: string, offset: number, signal: AbortSignal) {
-  const { data } = await api.get<{ items: AlbumCandidate[]; offset: number; limit: number }>(
+export async function getAlbumCandidates(token: string, albumId: string, offset: number | null, signal: AbortSignal) {
+  const { data } = await api.get<OffsetPage<AlbumCandidate>>(
     `/albums/${encodeURIComponent(albumId)}/candidates`, {
-      headers: bearerHeaders(token), params: { offset }, signal,
+      headers: bearerHeaders(token), params: { offset: offset ?? undefined }, signal,
     },
   )
   return data

@@ -5,29 +5,31 @@ import { getMemories } from '../api/memories'
 import { getPosts } from '../api/posts'
 import type { Post } from '../api/posts'
 
-type Page = { items: Post[]; nextOffset: number | undefined }
+type PageParam = number | string | null
+type Page = { items: Post[]; next: PageParam }
 
-export function usePostPages(token: string, { refreshOnReturn = false, pinFirst = false, archive = false, archiveMonth = '', memoriesDay = '', favorites = false } = {}) {
+export function usePostPages(token: string, { mainFeed = false, archive = false, archiveMonth = '', memoriesDay = '', favorites = false } = {}) {
   const queryClient = useQueryClient()
-  const queryKey = ['post-pages', { pinFirst, archive, archiveMonth, memoriesDay, favorites }] as const
+  const queryKey = ['post-pages', { mainFeed, archive, archiveMonth, memoriesDay, favorites }] as const
   const query = useInfiniteQuery({
     queryKey,
-    initialPageParam: 0,
+    initialPageParam: null as PageParam,
     async queryFn({ pageParam, signal }): Promise<Page> {
-      const { items, limit, offset } = await (favorites
-        ? getFavoritePosts(token, pageParam, signal)
-        : memoriesDay
-          ? getMemories(token, memoriesDay, pageParam, signal)
-          : getPosts(token, pageParam, signal, { pinFirst, archive, archiveMonth }))
-      return { items, nextOffset: items.length === limit ? offset + items.length : undefined }
+      const offset = typeof pageParam === 'number' ? pageParam : null
+      if (mainFeed) {
+        const cursor = typeof pageParam === 'string' ? pageParam : null
+        return getPosts(token, null, signal, { cursor })
+      }
+      if (!favorites && !memoriesDay) return getPosts(token, offset, signal, { archive, archiveMonth })
+      const page = await (favorites ? getFavoritePosts(token, offset, signal) : getMemories(token, memoriesDay, offset, signal))
+      return { items: page.items, next: page.next_offset }
     },
-    getNextPageParam: (lastPage) => lastPage.nextOffset,
-    // Returning after a publish/edit starts again at the first page, as before.
+    getNextPageParam: (lastPage) => lastPage.next,
     gcTime: 0,
     retry: false,
     networkMode: 'always',
     refetchOnReconnect: false,
-    refetchOnWindowFocus: (current) => refreshOnReturn && current.state.data !== undefined,
+    refetchOnWindowFocus: false,
   })
 
   const byId = new Map<string, Post>()
@@ -57,8 +59,12 @@ export function usePostPages(token: string, { refreshOnReturn = false, pinFirst 
     void queryClient.resetQueries({ queryKey, exact: true })
   }
 
+  function refresh() {
+    void query.refetch()
+  }
+
   function replacePost(postId: string, post: Post | null) {
-    queryClient.setQueryData<InfiniteData<Page, number>>(queryKey, (previous) => previous && ({
+    queryClient.setQueryData<InfiniteData<Page, PageParam>>(queryKey, (previous) => previous && ({
       ...previous,
       pages: previous.pages.map((page) => ({
         ...page,
@@ -67,5 +73,8 @@ export function usePostPages(token: string, { refreshOnReturn = false, pinFirst 
     }))
   }
 
-  return { posts: [...byId.values()], status, hasMore: query.hasNextPage, showMore, retry, reload, replacePost }
+  return {
+    posts: [...byId.values()], status, hasMore: query.hasNextPage, showMore, retry, reload, refresh, replacePost,
+    hasLoaded: query.data !== undefined, loadingMore: query.isFetchingNextPage, moreFailed: query.isFetchNextPageError,
+  }
 }

@@ -1,9 +1,10 @@
 import { api, bearerHeaders } from './client'
-import type { FeedPage } from './posts'
+import type { OffsetPage } from './pagination'
+import type { Post } from './posts'
 
-export async function getMemories(token: string, day: string, offset: number, signal: AbortSignal) {
-  const { data } = await api.get<FeedPage>('/memories', {
-    params: { day, offset },
+export async function getMemories(token: string, day: string, offset: number | null, signal: AbortSignal) {
+  const { data } = await api.get<OffsetPage<Post>>('/memories', {
+    params: { day, offset: offset ?? undefined },
     headers: bearerHeaders(token),
     signal,
   })

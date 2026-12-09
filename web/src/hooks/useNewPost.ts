@@ -17,7 +17,7 @@ type DraftPhoto = Preview | { id: string }
 type DraftVideo = File | { id: string } | null
 type UploadState = number | 'unknown' | 'processing' | null
 
-export function useNewPost(token: string, accountId: string, onPublished: () => void, post?: Post) {
+export function useNewPost(token: string, accountId: string, onPublished: (post?: Post) => void, post?: Post) {
   const [photos, setPhotos] = useState<DraftPhoto[]>(() => post?.photos.map(({ id }) => ({ id })) ?? [])
   const [video, setVideo] = useState<DraftVideo>(post?.video ?? null)
   const [text, setText] = useState(post?.text ?? '')
@@ -202,8 +202,9 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
     } : undefined
 
     try {
+      let updated: Post | undefined
       if (post) {
-        await updatePost(
+        updated = await updatePost(
           token, post.id, changedText ? trimmedText : undefined,
           changedPhotos ? photos.map((photo) => 'file' in photo ? photo.file : photo) : undefined,
           controller.signal, changedDate ? eventDate : undefined, onUploadProgress,
@@ -218,7 +219,7 @@ export function useNewPost(token: string, accountId: string, onPublished: () => 
       }
       if (controller.signal.aborted) return
       toast.success(post ? 'Изменения сохранены.' : 'Запись опубликована.')
-      onPublished()
+      onPublished(updated)
     } catch (error) {
       if (controller.signal.aborted) return
       const status = error instanceof HttpError ? error.status : undefined
