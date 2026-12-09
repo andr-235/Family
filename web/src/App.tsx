@@ -1,5 +1,7 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import type { Account, Session } from './api/auth'
 import { useAuthStore } from './stores/auth'
 import { FamilyScreens } from './widgets/FamilyScreens'
 import { InviteForm } from './widgets/InviteForm'
@@ -42,6 +44,28 @@ export default function App() {
   if (!signedIn) return <LoginForm onSubmit={login} busy={busy} />
 
   const { session, account } = signedIn
-  return <FamilyScreens token={session.access_token} account={account}
-    busy={busy} onLogout={() => void logout()} />
+  return <SignedInFamily key={account.id + ':' + session.expires_at}
+    session={session} account={account} busy={busy} onLogout={() => void logout()} />
+}
+
+function SignedInFamily({ session, account, busy, onLogout }: {
+  session: Session
+  account: Account
+  busy: boolean
+  onLogout: () => void
+}) {
+  const [queryClient] = useState(() => new QueryClient())
+
+  useEffect(() => useAuthStore.subscribe((state) => {
+    if (state.signedIn?.session !== session) {
+      void queryClient.cancelQueries()
+      queryClient.clear()
+    }
+  }), [queryClient, session])
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <FamilyScreens token={session.access_token} account={account} busy={busy} onLogout={onLogout} />
+    </QueryClientProvider>
+  )
 }
