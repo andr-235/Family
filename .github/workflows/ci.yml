@@ -137,7 +137,14 @@ jobs:
           docker exec --env PGPASSWORD="$POSTGRES_PASSWORD" "$DB_CONTAINER" \
             createdb -h 127.0.0.1 -U "$POSTGRES_USER" "$POSTGRES_DB"
 
-      - name: Test HTTP API startup migrations and CORS
+      - name: Ensure video tools are available
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Test HTTP API startup, media, and CORS
         env:
           POSTGRES_DB: family_http_ci
           REDIS_URL: redis://127.0.0.1:6379/0
@@ -153,7 +160,7 @@ jobs:
   compose:
     name: Docker Compose
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,3 +180,8 @@ jobs:
                    ((.services.redis.ports // []) | length == 0) and
                    ((.services.web.ports | length) == 1) and
                    (.services.web.ports[0].host_ip == "127.0.0.1")'
+
+      - name: Verify the API image ships FFprobe
+        run: |
+          docker build --tag family-ci-api .
+          docker run --rm --entrypoint ffprobe family-ci-api -version
