@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.headers import PRIVATE_NO_STORE
 from app.infrastructure.photo_storage import InvalidPhotoError, PhotoTooLargeError
 from app.services.errors import (
     InvalidPostError,
@@ -48,5 +49,5 @@ async def _post_error_response(_request: Request, exc: Exception) -> JSONRespons
     return JSONResponse(
         status_code=status,
         content={"detail": detail},
-        headers={"Cache-Control": "private, no-store"},
+        headers=PRIVATE_NO_STORE,
     )

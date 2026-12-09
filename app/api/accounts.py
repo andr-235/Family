@@ -3,6 +3,7 @@ from datetime import UTC
 from fastapi import APIRouter, Response
 
 from app.api.dependencies import CurrentAccountDep, PostsServiceDep
+from app.api.headers import PRIVATE_NO_STORE
 from app.schemas.accounts import AccountResponse
 from app.schemas.posts import DeletedPostResponse, DeletedPostsResponse
 from app.services.posts import restore_deadline
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/v1")
 
 @router.get("/me", responses={401: {"description": "Нет действующей сессии"}})
 async def read_me(account: CurrentAccountDep, response: Response) -> AccountResponse:
-    response.headers["Cache-Control"] = "private, no-store"
+    response.headers.update(PRIVATE_NO_STORE)
     return AccountResponse.model_validate(account, from_attributes=True)
 
 
@@ -34,5 +35,5 @@ async def read_deleted_posts(
                 photo_count=len(post.photos),
             )
         )
-    response.headers["Cache-Control"] = "private, no-store"
+    response.headers.update(PRIVATE_NO_STORE)
     return DeletedPostsResponse(items=items)

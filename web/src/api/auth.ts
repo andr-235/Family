@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, bearerHeaders } from './client'
 
 export type Session = {
   access_token: string
@@ -19,7 +19,7 @@ export async function signIn(login: string, password: string): Promise<Session> 
 export async function getMe(token: string): Promise<Account> {
   const { data } = await api.get<Account>('/me', {
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...bearerHeaders(token),
       'Cache-Control': 'no-cache, no-store',
     },
   })
@@ -28,7 +28,7 @@ export async function getMe(token: string): Promise<Account> {
 
 export async function signOut(token: string): Promise<void> {
   await api.post('/auth/logout', undefined, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: bearerHeaders(token),
     validateStatus: (status) => status === 401 || (status >= 200 && status < 300),
   })
 }

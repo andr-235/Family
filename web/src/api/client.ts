@@ -9,6 +9,10 @@ export class HttpError extends Error {
   }
 }
 
+export function bearerHeaders(token: string) {
+  return { Authorization: `Bearer ${token}` }
+}
+
 export const api = axios.create({
   baseURL: '/api/v1',
   allowAbsoluteUrls: false,
