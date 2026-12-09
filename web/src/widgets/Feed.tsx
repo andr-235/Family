@@ -1,3 +1,4 @@
+import { Pin } from 'lucide-react'
 import type { Account } from '../api/auth'
 import type { Post } from '../api/posts'
 import { Button } from '../components/Button'
@@ -15,7 +16,7 @@ type Props = {
 }
 
 export function Feed({ token, account, onNewPost, onEdit }: Props) {
-  const { posts, status, hasMore, showMore, retry, remove, deletingId } = useFeed(token)
+  const { posts, status, hasMore, showMore, retry, remove, deletingId, togglePin, pinning } = useFeed(token)
 
   return (
     <main className="feed" aria-label="Семейная лента">
@@ -24,8 +25,11 @@ export function Feed({ token, account, onNewPost, onEdit }: Props) {
         const own = post.author_id === account.id
         return (
           <PostCard key={post.id} post={post} token={token} accountId={account.id} author={own ? account.login : 'Участник семьи'}
-            actions={own && <PostActions busy={deletingId !== null} deleting={deletingId === post.id}
-              onEdit={() => onEdit(post)} onDelete={() => void remove(post.id)} />} />
+            label={post.pinned && <span className="feed-pin"><Pin size={14} aria-hidden="true" /> Закреплено</span>}
+            actions={<PostActions busy={deletingId !== null || pinning} deleting={deletingId === post.id}
+              pinned={post.pinned} onPin={() => void togglePin(post.id, post.pinned)}
+              onEdit={own ? () => onEdit(post) : undefined}
+              onDelete={own ? () => void remove(post.id) : undefined} />} />
         )
       })}
       <div className="feed-state" aria-busy={status === 'loading'}>

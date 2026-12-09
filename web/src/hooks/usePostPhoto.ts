@@ -3,7 +3,7 @@ import { getPostPhoto } from '../api/posts'
 
 export function usePostPhoto(token: string, postId: string, photoId: string) {
   const frame = useRef<HTMLDivElement>(null)
-  const [photo, setPhoto] = useState<{ url: string } | { failed: true } | null>(null)
+  const [photo, setPhoto] = useState<{ url: string; extension: string } | { failed: true } | null>(null)
 
   useEffect(() => {
     const target = frame.current
@@ -20,7 +20,7 @@ export function usePostPhoto(token: string, postId: string, photoId: string) {
         image.src = url
         await image.decode()
         if (controller.signal.aborted) return
-        setPhoto({ url })
+        setPhoto({ url, extension: blob.type.slice('image/'.length) })
       }).catch(() => {
         if (!controller.signal.aborted) setPhoto({ failed: true })
       })

@@ -36,8 +36,10 @@ class PostsService:
         self.storage = storage
         self.begin = begin
 
-    async def list(self, limit: int, offset: int) -> list[Post]:
-        return await self.posts.list_visible(limit, offset)
+    async def list(
+        self, limit: int, offset: int, *, pin_first: bool = False
+    ) -> list[Post]:
+        return await self.posts.list_visible(limit, offset, pin_first=pin_first)
 
     async def unread_comments(
         self, posts: list[Post], reader_id: UUID
@@ -117,6 +119,15 @@ class PostsService:
         async with self.begin():
             post = await self._lock_owned(post_id, author_id)
             post.deleted_at = datetime.now(UTC)
+            post.pinned = False
+
+    async def set_pin(self, post_id: UUID, *, enabled: bool) -> None:
+        async with self.begin():
+            await self.posts.lock_feed_pin()
+            post = await self._lock_visible(post_id)
+            if enabled:
+                await self.posts.clear_other_pin(post_id)
+            post.pinned = enabled
 
     async def set_heart(self, post_id: UUID, account_id: UUID, enabled: bool) -> None:
         async with self.begin():

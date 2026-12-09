@@ -39,15 +39,29 @@ class CommentsService:
             self.comments.add(comment)
         return comment
 
+    async def edit(
+        self, post_id: UUID, comment_id: UUID, author_id: UUID, text: str
+    ) -> PostComment:
+        async with self.begin():
+            comment = await self._require_owned_comment(post_id, comment_id, author_id)
+            comment.text = text
+        return comment
+
     async def delete(self, post_id: UUID, comment_id: UUID, author_id: UUID) -> None:
         async with self.begin():
-            await self._require_visible_post(post_id)
-            comment = await self.comments.get(post_id, comment_id)
-            if comment is None:
-                raise CommentNotFoundError
-            if comment.author_id != author_id:
-                raise CommentForbiddenError
+            comment = await self._require_owned_comment(post_id, comment_id, author_id)
             await self.comments.remove(comment)
+
+    async def _require_owned_comment(
+        self, post_id: UUID, comment_id: UUID, author_id: UUID
+    ) -> PostComment:
+        await self._require_visible_post(post_id)
+        comment = await self.comments.get(post_id, comment_id)
+        if comment is None:
+            raise CommentNotFoundError
+        if comment.author_id != author_id:
+            raise CommentForbiddenError
+        return comment
 
     async def mark_read(self, post_id: UUID, through_id: UUID, reader_id: UUID) -> None:
         async with self.begin():

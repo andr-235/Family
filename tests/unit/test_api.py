@@ -190,6 +190,30 @@ class ApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(status, 201)
         service.create.assert_awaited_once_with(post_id, self.account.id, "Hello")
 
+        edit_path = f"{path}/{comment_id}"
+        self.assertEqual(
+            (await request(app, "PATCH", edit_path, payload={"text": "Hi"}))[0], 401
+        )
+        self.assertEqual(
+            (
+                await request(
+                    app, "PATCH", edit_path, bearer="session", payload={"text": " "}
+                )
+            )[0],
+            422,
+        )
+        service.edit.assert_not_awaited()
+        service.edit.return_value = comment
+        status, headers, edited = await request(
+            app, "PATCH", edit_path, bearer="session", payload={"text": " Hello "}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        self.assertEqual(edited, items[0])
+        service.edit.assert_awaited_once_with(
+            post_id, comment_id, self.account.id, "Hello"
+        )
+
         read_path = f"{path}/{comment_id}/read"
         self.assertEqual((await request(app, "PUT", read_path))[0], 401)
         service.mark_read.assert_not_awaited()

@@ -37,6 +37,20 @@ async def create_comment(
     return CommentResponse.model_validate(comment, from_attributes=True)
 
 
+@router.patch("/{comment_id}", max_body_size=16 * 1024)
+async def edit_comment(
+    post_id: UUID,
+    comment_id: UUID,
+    payload: CommentCreate,
+    account: CurrentAccountDep,
+    service: CommentsServiceDep,
+    response: Response,
+) -> CommentResponse:
+    comment = await service.edit(post_id, comment_id, account.id, payload.text)
+    response.headers.update(PRIVATE_NO_STORE)
+    return CommentResponse.model_validate(comment, from_attributes=True)
+
+
 @router.put("/{comment_id}/read", status_code=204)
 async def mark_comments_read(
     post_id: UUID,

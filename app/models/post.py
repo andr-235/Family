@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -23,6 +23,7 @@ class Post(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pinned: Mapped[bool] = mapped_column(default=False, server_default=false())
     photos: Mapped[list[PostPhoto]] = relationship(
         cascade="all, delete-orphan",
         order_by="PostPhoto.position",
@@ -36,3 +37,4 @@ Index(
     Post.id.desc(),
     postgresql_where=Post.deleted_at.is_(None),
 )
+Index("uq_posts_one_pin", Post.pinned, unique=True, postgresql_where=Post.pinned)

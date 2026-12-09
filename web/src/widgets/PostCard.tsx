@@ -10,14 +10,16 @@ type Props = {
   token: string
   author: string
   accountId: string
+  label?: ReactNode
   actions?: ReactNode
   initialPhotoId?: string
 }
 
-export function PostCard({ post, token, author, accountId, actions, initialPhotoId }: Props) {
+export function PostCard({ post, token, author, accountId, label, actions, initialPhotoId }: Props) {
   const own = post.author_id === accountId
   return (
     <article className="feed-post" aria-label="Запись">
+      {label}
       <PostMeta author={author} createdAt={post.created_at} actions={actions} />
       <PostPhotoCarousel postId={post.id} photos={post.photos} token={token} initialPhotoId={initialPhotoId} />
       {post.text && <p className="feed-caption">{post.text}</p>}

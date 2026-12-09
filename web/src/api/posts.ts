@@ -8,6 +8,7 @@ export type Post = {
   created_at: string
   photos: Photo[]
   hearted: boolean
+  pinned: boolean
   unread_comment_id: string | null
 }
 
@@ -30,9 +31,9 @@ function postPath(postId: string) {
   return `/posts/${postId}`
 }
 
-export async function getPosts(token: string, offset: number, signal: AbortSignal) {
+export async function getPosts(token: string, offset: number, signal: AbortSignal, pinFirst = false) {
   const { data } = await api.get<FeedPage>('/posts', {
-    params: { limit: 20, offset },
+    params: { limit: 20, offset, pin_first: pinFirst || undefined },
     headers: bearerHeaders(token),
     signal,
   })
@@ -75,6 +76,14 @@ export async function markCommentsRead(token: string, postId: string, throughId:
   await api.put(`${postPath(postId)}/comments/${throughId}/read`, undefined, {
     headers: bearerHeaders(token), signal,
   })
+}
+
+export async function updateComment(token: string, postId: string, commentId: string, text: string, signal: AbortSignal) {
+  if (!uuid.test(commentId)) throw new Error('Некорректный адрес комментария')
+  const { data } = await api.patch<PostComment>(`${postPath(postId)}/comments/${commentId}`, { text }, {
+    headers: bearerHeaders(token), signal,
+  })
+  return data
 }
 
 export async function deleteComment(token: string, postId: string, commentId: string, signal: AbortSignal) {
@@ -127,6 +136,15 @@ export async function updatePost(
   await api.patch(postPath(postId), form, {
     headers: bearerHeaders(token),
     timeout: 120_000,
+    signal,
+  })
+}
+
+export async function setPostPin(token: string, postId: string, enabled: boolean, signal: AbortSignal) {
+  await api({
+    method: enabled ? 'PUT' : 'DELETE',
+    url: `${postPath(postId)}/pin`,
+    headers: bearerHeaders(token),
     signal,
   })
 }

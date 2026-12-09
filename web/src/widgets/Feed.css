@@ -1,3 +1,12 @@
+.feed-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #e8bbd4;
+  font-size: .8rem;
+}
+
 .feed .page-header h1 { font-size: 2.625rem; letter-spacing: -0.035em; }
 
 .feed-post { margin-top: 16px; }
