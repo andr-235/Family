@@ -1,4 +1,5 @@
 import { Button } from '../../components/Button'
+import { InlineVideoPlayer } from '../../components/InlineVideoPlayer'
 import { chatPhotos, type ChatMessage as Message } from '../../api/chat'
 import { useChatMessageMenu } from '../../hooks/useChatMessageMenu'
 import { ChatMessageActions, type ChatAction } from './ChatMessageActions'
@@ -20,6 +21,8 @@ export function ChatMessage({ token, message, own, read, disabled, onAction, onQ
   const menu = useChatMessageMenu()
   const { reply } = message
   const photos = chatPhotos(message)
+  const video = message.attachments.find(({ type }) => type === 'video')
+  const hasMedia = Boolean(photos.length || video)
   return (
     <article
       className={own ? 'chat-message chat-message-own' : 'chat-message'}
@@ -27,7 +30,7 @@ export function ChatMessage({ token, message, own, read, disabled, onAction, onQ
       tabIndex={-1}
     >
       <div className="chat-message-row">
-        <div className="chat-bubble" data-photos={photos.length > 0 || undefined}>
+        <div className="chat-bubble" data-media={hasMedia || undefined}>
           {reply?.deleted && <span className="chat-quote">Сообщение удалено</span>}
           {reply && !reply.deleted && (
             <Button variant="plain" className="chat-quote" onClick={() => onQuote(reply.id)}>
@@ -47,7 +50,16 @@ export function ChatMessage({ token, message, own, read, disabled, onAction, onQ
               <ChatPhotoGroup token={token} photos={photos} />
             </div>
           )}
-          {(message.text || photos.length === 0) && (
+          {video && (
+            <InlineVideoPlayer
+              key={video.id}
+              token={token}
+              video={video}
+              label="Видео в сообщении"
+              startOnClick
+            />
+          )}
+          {(message.text || !hasMedia) && (
             <span
               className="chat-message-text"
               {...menu.gesture}

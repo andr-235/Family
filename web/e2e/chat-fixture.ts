@@ -1,5 +1,7 @@
 import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 
+import { videoBytes } from './video-fixture'
+
 const api = '/api/v1'
 export const chat = api + '/chat'
 export const owner = '11111111-1111-4111-8111-111111111111'
@@ -18,7 +20,7 @@ export const photoFile = (index: number) => ({
   buffer: jpeg,
 })
 
-type PhotoRef = { type: 'photo'; id: string }
+type MediaRef = { type: 'photo' | 'video'; id: string }
 
 export function photo(index: number, position = index) {
   const id = `55555555-5555-4555-8555-${String(index).padStart(12, '0')}`
@@ -33,11 +35,24 @@ export function photo(index: number, position = index) {
   }
 }
 
+export function video(index: number, position = index) {
+  const id = `66666666-6666-4666-8666-${String(index).padStart(12, '0')}`
+  return {
+    id,
+    position,
+    type: 'video' as const,
+    content_type: 'video/webm',
+    size_bytes: videoBytes.length,
+    duration_ms: 1000,
+    url: api + '/videos/' + id,
+  }
+}
+
 export function message(
   position: number,
   text: string | null = `Сообщение ${position}`,
   author_id = partner,
-  attachments: ReturnType<typeof photo>[] = [],
+  attachments: (ReturnType<typeof photo> | ReturnType<typeof video>)[] = [],
 ) {
   return {
     id: `33333333-3333-4333-8333-${String(position).padStart(12, '0')}`,
@@ -73,14 +88,15 @@ export async function setup(
   const sendIds: string[] = []
   const sockets: WebSocketRoute[] = []
   const uploads: string[] = []
+  const videoReads: string[] = []
   const uploadPlans = new Map<string, (() => Promise<number>)[]>()
-  const sentAttachments: PhotoRef[][] = []
-  const savedAttachments: PhotoRef[][] = []
+  const sentAttachments: MediaRef[][] = []
+  const savedAttachments: MediaRef[][] = []
   let failNextEdit = false
 
-  const media = (refs: PhotoRef[]) =>
-    refs.map(({ id }, index) => {
-      const row = photo(Number(id.slice(-12)), index + 1)
+  const media = (refs: MediaRef[]) =>
+    refs.map(({ id, type }, index) => {
+      const row = (type === 'photo' ? photo : video)(Number(id.slice(-12)), index + 1)
       expect(row.id).toBe(id)
       return row
     })
@@ -163,6 +179,23 @@ export async function setup(
     if (pathname.startsWith(api + '/photos/') && method === 'GET') {
       return route.fulfill({ contentType: 'image/jpeg', body: jpeg })
     }
+    if (pathname === api + '/videos' && method === 'POST') {
+      const file = request.postData()?.match(/name="file"; filename="(video-(\d+)\.webm)"/)
+      if (!file) return route.fulfill({ status: 422 })
+      const [, name, index] = file
+      uploads.push(name)
+      const plan = uploadPlans.get(name)?.shift()
+      const status = plan ? await plan() : 201
+      if (status !== 201) return route.fulfill({ status })
+      return route.fulfill({
+        status,
+        json: { video_id: video(Number(index)).id, expires_at: expires },
+      })
+    }
+    if (pathname.startsWith(api + '/videos/') && method === 'GET') {
+      videoReads.push(pathname.split('/').at(-1) ?? '')
+      return route.fulfill({ contentType: 'video/webm', body: videoBytes })
+    }
     if (pathname === chat && method === 'GET') return route.fulfill({ json: state() })
     if (pathname === chat + '/read' && method === 'PUT') {
       const row = messages.find(({ id }) => id === request.postDataJSON().through_message_id)
@@ -224,7 +257,7 @@ export async function setup(
         id: string
         text?: string | null
         reply_to_id?: string | null
-        attachments?: PhotoRef[]
+        attachments?: MediaRef[]
       }
       expect(id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
       sendIds.push(id)
@@ -255,7 +288,7 @@ export async function setup(
         remove(row.position)
         await route.fulfill({ status: 204 })
       } else {
-        const update = request.postDataJSON() as { text?: string | null; attachments?: PhotoRef[] }
+        const update = request.postDataJSON() as { text?: string | null; attachments?: MediaRef[] }
         savedAttachments.push(update.attachments ?? [])
         if (failNextEdit) {
           failNextEdit = false
@@ -298,6 +331,7 @@ export async function setup(
     sentAttachments,
     savedAttachments,
     uploads,
+    videoReads,
     planUpload: (name: string, ...plans: (() => Promise<number>)[]) => uploadPlans.set(name, plans),
     failEdit: () => {
       failNextEdit = true

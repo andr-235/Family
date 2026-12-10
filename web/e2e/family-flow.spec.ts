@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { devices, expect, test, type Page } from '@playwright/test'
 
+import { videoFile } from './video-fixture'
+
 const password = 'family-browser-ci-test-password'
 const caption = 'Синтетическое фото для браузерной проверки'
 const png = Buffer.from(
@@ -290,6 +292,54 @@ test('two family accounts invite, publish a photo, and permanently delete the po
       })
       expect(rejected.status()).toBe(404)
       expect(await rejected.json()).toMatchObject({ unavailable_photo_ids: [pendingId] })
+    })
+
+    await test.step('Chat video is private until it is sent, and plays for the other member', async () => {
+      const upload = owner.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/api/v1/videos' &&
+          response.request().method() === 'POST',
+      )
+      await owner.getByLabel('Добавить видео', { exact: true }).setInputFiles(videoFile(1))
+      const staged = await upload
+      expect(staged.status(), await staged.text()).toBe(201)
+      const { video_id }: { video_id: string } = await staged.json()
+      const path = '/api/v1/videos/' + video_id
+      const discard = '/api/v1/videos/uploads/' + video_id
+      expect((await member.request.get(path, { headers: memberHeaders })).status()).toBe(404)
+      expect((await member.request.delete(discard, { headers: memberHeaders })).status()).toBe(204)
+      expect((await owner.request.get(path, { headers: ownerHeaders })).status()).toBe(200)
+      const text = 'Короткое видео в чате'
+      await owner.getByRole('textbox', { name: 'Сообщение', exact: true }).fill(text)
+      await owner.getByRole('button', { name: 'Отправить', exact: true }).click()
+      const row = member.getByRole('log').getByRole('article').filter({ hasText: text })
+      await row.getByRole('button', { name: 'Воспроизвести видео', exact: true }).click()
+      await expect(row.locator('video')).toHaveJSProperty('videoWidth', 16)
+      const partial = await member.request.get(path, {
+        headers: { ...memberHeaders, Range: 'bytes=0-15' },
+      })
+      expect(partial.status()).toBe(206)
+      expect(await partial.body()).toEqual(videoFile(1).buffer.subarray(0, 16))
+      expect((await member.request.get(path)).status()).toBe(401)
+      expect((await owner.request.delete(discard, { headers: ownerHeaders })).status()).toBe(204)
+      expect((await member.request.get(path, { headers: memberHeaders })).status()).toBe(200)
+      const pending = await owner.request.post('/api/v1/videos', {
+        headers: ownerHeaders,
+        multipart: { file: videoFile(2) },
+      })
+      expect(pending.status()).toBe(201)
+      const pendingId: string = (await pending.json()).video_id
+      const discarded = await owner.request.delete('/api/v1/videos/uploads/' + pendingId, {
+        headers: ownerHeaders,
+      })
+      expect(discarded.status()).toBe(204)
+      const rejected = await owner.request.post('/api/v1/chat/messages', {
+        headers: ownerHeaders,
+        data: { id: randomUUID(), attachments: [{ type: 'video', id: pendingId }] },
+      })
+      expect(rejected.status()).toBe(404)
+      expect(await rejected.json()).toMatchObject({ unavailable_video_id: pendingId })
+      await owner.getByRole('button', { name: 'Отправить', exact: true }).blur()
     })
 
     await owner.getByRole('button', { name: 'Профиль', exact: true }).click()
