@@ -31,5 +31,6 @@ class FeedCursor(BaseModel):
                 or cursor.after[0] > cursor.snapshot
             )
         ):
-            raise ValueError("Invalid feed cursor timestamp")
+            # Callers replace this error, so the message is not part of the contract.
+            raise ValueError("Invalid feed cursor timestamp")  # pragma: no mutate
         return cursor

@@ -11,6 +11,7 @@ from app.infrastructure.http.dependencies import get_auth_service, get_comments_
 from app.models.post_comment import PostComment
 from app.repositories.comments import CommentsRepository
 from app.services.comments import CommentsService
+from app.services.errors import CommentNotFoundError
 from main import app
 from tests.http_helpers import request
 
@@ -24,6 +25,7 @@ class MemoryComments:
     def __init__(self) -> None:
         self.visible = {uuid4(), uuid4()}
         self.items: dict[UUID, PostComment] = {}
+        self.reads: list[tuple[PostComment, UUID]] = []
 
     async def lock_visible_post(self, post_id: UUID) -> bool:
         return post_id in self.visible
@@ -52,6 +54,9 @@ class MemoryComments:
     async def remove(self, comment: PostComment) -> None:
         del self.items[comment.id]
 
+    async def mark_read(self, through: PostComment, reader_id: UUID) -> None:
+        self.reads.append((through, reader_id))
+
 
 class CommentRepliesApiTest(IsolatedAsyncioTestCase):
     def setUp(self) -> None:
@@ -64,9 +69,9 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
             "member": SimpleNamespace(id=self.member),
         }.get
         self.repo_mock = Mock(spec_set=CommentsRepository, wraps=self.repo)
-        service = CommentsService(self.repo_mock, transaction)
+        self.service = CommentsService(self.repo_mock, transaction)
         app.dependency_overrides[get_auth_service] = lambda: auth
-        app.dependency_overrides[get_comments_service] = lambda: service
+        app.dependency_overrides[get_comments_service] = lambda: self.service
         self.addCleanup(app.dependency_overrides.clear)
         self.post_id, self.other_post = self.repo.visible
         self.url = "/api/v1/comments"
@@ -178,6 +183,19 @@ class CommentRepliesApiTest(IsolatedAsyncioTestCase):
                     app, "GET", f"{self.list_url}&{params}", bearer="member"
                 )
                 self.assertEqual(status, 422)
+
+    async def test_mark_read_records_comment_and_reader(self) -> None:
+        parent = await self.create("owner", "Parent")
+        comment_id = UUID(parent["id"])
+
+        await self.service.mark_read(comment_id, self.member)
+
+        self.assertEqual(
+            [(item.id, reader) for item, reader in self.repo.reads],
+            [(comment_id, self.member)],
+        )
+        with self.assertRaises(CommentNotFoundError):
+            await self.service.mark_read(uuid4(), self.member)
 
     async def test_read_empty_page_does_not_lock_post(self) -> None:
         status, _, page = await request(

@@ -14,7 +14,13 @@ from app.infrastructure.media_storage import MediaStorage
 from app.infrastructure.photos.storage import save_photo
 from app.models.post_photo import PostPhoto
 from app.repositories.photos import PhotosRepository
-from app.services.photos import MAX_ALBUM_PHOTOS, PhotosService
+from app.services.errors import ArchiveLimitError
+from app.services.photos import (
+    MAX_ALBUM_PHOTOS,
+    MAX_ALBUM_ZIP_BYTES,
+    MAX_PHOTOS,
+    PhotosService,
+)
 from main import app
 from tests.http_helpers import png, request
 
@@ -58,7 +64,9 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
             )
             for position, photo in enumerate(stored, start=1)
         ]
-        self.repo.list_visible_for_post.return_value = photos
+        self.repo.list_visible_for_post.side_effect = lambda value: (
+            photos if value == self.post_id else []
+        )
         return photos
 
     async def test_both_participants_get_ordered_originals_and_safe_headers(
@@ -115,15 +123,18 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
             )[0],
             404,
         )
-        self.repo.list_visible_for_post.return_value = []
-        self.assertEqual(
-            (
-                await request(
-                    app, "POST", self.url, payload=self.payload, bearer="member"
+
+    async def test_post_zip_accepts_one_and_maximum_photos(self) -> None:
+        for count in (1, MAX_PHOTOS):
+            with self.subTest(count=count):
+                originals = [png() for _ in range(count)]
+                self.add_photos(*originals)
+                status, _, body = await request(
+                    app, "POST", self.url, payload=self.payload, bearer="owner"
                 )
-            )[0],
-            404,
-        )
+                self.assertEqual(status, 200)
+                with ZipFile(BytesIO(body)) as archive:
+                    self.assertEqual(len(archive.namelist()), count)
 
     async def test_zip_requires_exactly_one_valid_source(self) -> None:
         for payload in (
@@ -239,8 +250,10 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
 
     async def test_album_zip_for_both_roles_contains_exact_originals(self) -> None:
         photo, original = self.add_heic()
-        self.repo.album_exists.return_value = True
-        self.repo.album_photos.return_value = [photo]
+        self.repo.album_exists.side_effect = lambda value: value == self.album.id
+        self.repo.album_photos.side_effect = lambda value, limit: (
+            [photo] if value == self.album.id and limit == MAX_ALBUM_PHOTOS + 1 else []
+        )
         for role in ("owner", "member"):
             with self.subTest(role=role):
                 status, headers, body = await request(
@@ -262,12 +275,18 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
 
     async def test_missing_empty_and_oversized_album_fail_before_stream(self) -> None:
         photo, _ = self.add_heic()
+
+        def album_rows(rows: list[PostPhoto]):
+            return lambda value, limit: (
+                rows if value == self.album.id and limit == MAX_ALBUM_PHOTOS + 1 else []
+            )
+
         status, _, _ = await request(
             app, "POST", self.url, payload={"album_id": str(self.album.id)}
         )
         self.assertEqual(status, 401)
         self.repo.album_photos.assert_not_awaited()
-        self.repo.album_exists.return_value = False
+        self.repo.album_exists.side_effect = lambda value: False
         status, _, _ = await request(
             app,
             "POST",
@@ -276,8 +295,8 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
             bearer="member",
         )
         self.assertEqual(status, 404)
-        self.repo.album_exists.return_value = True
-        self.repo.album_photos.return_value = []
+        self.repo.album_exists.side_effect = lambda value: value == self.album.id
+        self.repo.album_photos.side_effect = album_rows([])
         status, _, _ = await request(
             app,
             "POST",
@@ -286,7 +305,9 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
             bearer="member",
         )
         self.assertEqual(status, 404)
-        self.repo.album_photos.return_value = [photo] * (MAX_ALBUM_PHOTOS + 1)
+        self.repo.album_photos.side_effect = album_rows(
+            [photo] * (MAX_ALBUM_PHOTOS + 1)
+        )
         status, _, _ = await request(
             app,
             "POST",
@@ -295,7 +316,18 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
             bearer="member",
         )
         self.assertEqual(status, 413)
-        self.repo.album_photos.return_value = [photo]
+        self.repo.album_photos.side_effect = album_rows([photo] * MAX_ALBUM_PHOTOS)
+        status, _, body = await request(
+            app,
+            "POST",
+            self.url,
+            payload={"album_id": str(self.album.id)},
+            bearer="member",
+        )
+        self.assertEqual(status, 200)
+        with ZipFile(BytesIO(body)) as archive:
+            self.assertEqual(len(archive.namelist()), MAX_ALBUM_PHOTOS)
+        self.repo.album_photos.side_effect = album_rows([photo])
         self.storage.path(photo.storage_key).write_bytes(b"truncated")
         status, headers, body = await request(
             app,
@@ -307,6 +339,26 @@ class PhotoZipApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(status, 404)
         self.assertEqual(headers[b"cache-control"], b"private, no-store")
         self.assertIn("detail", body)
+
+    async def test_album_byte_limit_is_enforced_before_writing(self) -> None:
+        service = PhotosService(self.repo, self.storage, transaction)
+        self.repo.album_exists.side_effect = lambda value: value == self.album.id
+        photo = SimpleNamespace(
+            storage_key=uuid4(),
+            content_type="image/png",
+            size_bytes=MAX_ALBUM_ZIP_BYTES,
+        )
+        self.repo.album_photos.side_effect = lambda value, limit: [photo]
+
+        with patch("app.services.photos.write_photo_zip", return_value=0) as writer:
+            self.assertEqual(await service.zip(BytesIO(), album_id=self.album.id), 0)
+            self.assertEqual(writer.call_count, 1)
+
+        photo.size_bytes = MAX_ALBUM_ZIP_BYTES + 1
+        with patch("app.services.photos.write_photo_zip", return_value=0) as writer:
+            with self.assertRaises(ArchiveLimitError):
+                await service.zip(BytesIO(), album_id=self.album.id)
+            writer.assert_not_called()
 
     async def test_selected_photos_for_both_roles_keep_selection_order(self) -> None:
         photo, original = self.add_heic()

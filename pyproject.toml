@@ -22,7 +22,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "httpx>=0.29.0",
+    "hypothesis>=6.170.36",
+    "mutmut>=3.10.0",
+    "pytest>=9.2.0",
     "ruff==0.15.17",
 ]
 
@@ -40,6 +44,20 @@ extend-select = ["E501", "I"]
 [tool.ruff.format]
 indent-style = "space"
 quote-style = "double"
+
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests/unit"]
+
+[tool.mutmut]
+source_paths = ["app"]
+# Give slow Windows/hypothesis runs room: a timeout is not a verdict.
+timeout_multiplier = 50.0
+# fnmatch compares the path with the OS separator, so the pattern stays separator-free.
+only_mutate = ["*services*"]
+also_copy = ["main.py", "scripts/", "web/public/", "web/index.html"]
+pytest_add_cli_args_test_selection = ["tests/unit"]
 
 
 [tool.alembic]

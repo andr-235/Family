@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import create_autospec
+from unittest.mock import create_autospec, patch
 from uuid import UUID, uuid4
 
 from app.infrastructure.media_storage import MediaStorage
@@ -77,7 +77,9 @@ class PhotoArchiveTest(IsolatedAsyncioTestCase):
         photo.sha256 = digest
         storage.open.reset_mock()
         repo.save_photo_digests.reset_mock()
-        await service.archive_page(author_id, 20, 0)
+        with patch("app.services.photos.photo_fingerprints") as fingerprints:
+            await service.archive_page(author_id, 20, 0)
+        fingerprints.assert_not_called()
         self.assertEqual(events, ["begin 3", "select", "end 3"])
         storage.open.assert_not_called()
         repo.save_photo_digests.assert_not_awaited()

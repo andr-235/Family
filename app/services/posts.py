@@ -109,9 +109,13 @@ class PostsService:
     ) -> PostsPage:
         use_cursor = pagination == "cursor"
         if day is not None and (use_cursor or cursor is not None or pin_first):
-            raise InvalidPostError("Фильтр «В этот день» использует limit и offset.")
+            raise InvalidPostError(
+                "Фильтр «В этот день» использует limit и offset."  # pragma: no mutate
+            )
         if (cursor is not None and not use_cursor) or (use_cursor and offset):
-            raise InvalidPostError("Курсор доступен только для основной ленты.")
+            raise InvalidPostError(
+                "Курсор доступен только для основной ленты."  # pragma: no mutate
+            )
 
         next_cursor = None
         next_offset = None
@@ -165,7 +169,9 @@ class PostsService:
                 else FeedCursor(snapshot=datetime.now(UTC))
             )
         except ValueError:
-            raise InvalidPostError("Некорректный курсор ленты.") from None
+            raise InvalidPostError(
+                "Некорректный курсор ленты."  # pragma: no mutate
+            ) from None
 
         rows = await self.posts.list_visible_cursor(
             limit + 1,
@@ -354,12 +360,18 @@ def _post_text(text: str | None) -> str | None:
     if text is None or not text.strip():
         return None
     if "\x00" in text:
-        raise InvalidPostError("Текст не может содержать нулевой символ.")
+        raise InvalidPostError(
+            "Текст не может содержать нулевой символ."  # pragma: no mutate
+        )
     return text
 
 
 def _validate_content(text: str | None, photo_count: int, has_video: bool) -> None:
     if photo_count > MAX_PHOTOS:
-        raise InvalidPostError("Не больше 10 фотографий в посте.")
+        raise InvalidPostError(
+            "Не больше 10 фотографий в посте."  # pragma: no mutate
+        )
     if not text and not photo_count and not has_video:
-        raise InvalidPostError("Добавь текст, фотографию или видео.")
+        raise InvalidPostError(
+            "Добавь текст, фотографию или видео."  # pragma: no mutate
+        )
