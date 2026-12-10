@@ -11,6 +11,7 @@ from app.models.post_favorite import PostFavorite
 from app.models.post_like import PostLike
 from app.models.post_photo import PostPhoto
 from app.models.profile_avatar import ProfileAvatar
+from app.models.push_subscription import PushSubscription
 from app.models.session import LoginSession
 from app.models.video_upload import VideoUpload
 
@@ -32,5 +33,6 @@ __all__ = [
     "PostPhoto",
     "PostLike",
     "ProfileAvatar",
+    "PushSubscription",
     "VideoUpload",
 ]

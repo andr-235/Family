@@ -24,6 +24,18 @@ export default function App() {
   const login = useAuthStore((state) => state.login)
   const logout = useAuthStore((state) => state.logout)
   const [invite, setInvite] = useState(readInvitation)
+  const [chatRequest, setChatRequest] = useState(() =>
+    /^[/]chat[/]?$/.test(window.location.pathname) ? 1 : 0,
+  )
+
+  useEffect(() => {
+    const worker = navigator.serviceWorker
+    const openChat = (event: MessageEvent) => {
+      if (event.data?.type === 'family.open-chat') setChatRequest((count) => count + 1)
+    }
+    worker?.addEventListener('message', openChat)
+    return () => worker?.removeEventListener('message', openChat)
+  }, [])
 
   useEffect(() => {
     const updateInvitation = () => setInvite(readInvitation())
@@ -71,6 +83,7 @@ export default function App() {
         account={account}
         busy={busy}
         linkedPostId={readLinkedPost()}
+        chatRequest={chatRequest}
         onLogout={() => void logout()}
       />
     </Suspense>

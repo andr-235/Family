@@ -15,6 +15,7 @@ from app.core.config import (
     InvitationSettings,
     MaintenanceSettings,
     MediaSettings,
+    PushSettings,
     RedisSettings,
 )
 from app.core.db import create_session_factory, open_db_engine
@@ -22,6 +23,8 @@ from app.core.logger import configure_logging, logger
 from app.core.maintenance import run_media_cleanup
 from app.infrastructure.login_limiter import LoginLimiter
 from app.infrastructure.media_storage import MediaStorage
+from app.infrastructure.web_push import WebPushSender
+from app.services.chat_push import ChatPushService
 
 
 def _upgrade_database(connection: Connection) -> None:
@@ -64,6 +67,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
         factory = create_session_factory(engine)
         app.state.session_factory = factory
+        push = PushSettings()
+        app.state.chat_push = (
+            ChatPushService(factory, WebPushSender(push), push.public_key)
+            if push.public_key and push.private_key and push.subject
+            else None
+        )
         logger.info(
             "Family API started | session_ttl_hours={}", settings.session_ttl_hours
         )

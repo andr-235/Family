@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { useChatConnection } from '../../hooks/useChatConnection'
 import { useChatComposer } from '../../hooks/useChatComposer'
+import { useChatPush } from '../../hooks/useChatPush'
 import { ChatScreen } from '../chat/ChatScreen'
 import type { Post } from '../../api/posts'
 import type { Account } from '../../api/auth'
@@ -28,10 +29,18 @@ type Props = {
   account: Account
   busy: boolean
   linkedPostId?: string
+  chatRequest: number
   onLogout: () => void
 }
 
-export function FamilyScreens({ token, account, busy, linkedPostId, onLogout }: Props) {
+export function FamilyScreens({
+  token,
+  account,
+  busy,
+  linkedPostId,
+  chatRequest,
+  onLogout,
+}: Props) {
   const {
     screen,
     navigate,
@@ -47,13 +56,14 @@ export function FamilyScreens({ token, account, busy, linkedPostId, onLogout }: 
     openAlbums,
     openAlbumFromFeed,
     editPost,
-  } = useFamilyScreen(linkedPostId)
+  } = useFamilyScreen(linkedPostId, chatRequest)
   const name = screen.name
   const keepFeed =
     name === 'feed' || name === 'edit' || (name === 'albums' && Boolean(screen.albumId))
   const queryClient = useQueryClient()
   const chat = useChatConnection(token)
   const chatComposer = useChatComposer(token)
+  const push = useChatPush(token, account.id, name)
 
   function saveEdit(post?: Post) {
     if (post) updateFeedPost(queryClient, post)
@@ -129,6 +139,7 @@ export function FamilyScreens({ token, account, busy, linkedPostId, onLogout }: 
                 onLogout={onLogout}
                 onMemories={openMemories}
                 onFavorites={openFavorites}
+                push={push}
                 onSecurity={openSecurity}
                 onStorage={openStorage}
                 onArchive={openArchive}

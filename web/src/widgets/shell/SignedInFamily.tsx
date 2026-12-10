@@ -9,10 +9,18 @@ type Props = {
   account: Account
   busy: boolean
   linkedPostId?: string
+  chatRequest: number
   onLogout: () => void
 }
 
-export default function SignedInFamily({ session, account, busy, linkedPostId, onLogout }: Props) {
+export default function SignedInFamily({
+  session,
+  account,
+  busy,
+  linkedPostId,
+  chatRequest,
+  onLogout,
+}: Props) {
   const [queryClient] = useState(() => new QueryClient())
 
   useEffect(
@@ -34,6 +42,7 @@ export default function SignedInFamily({ session, account, busy, linkedPostId, o
         account={account}
         busy={busy}
         linkedPostId={linkedPostId}
+        chatRequest={chatRequest}
         onLogout={onLogout}
       />
     </QueryClientProvider>

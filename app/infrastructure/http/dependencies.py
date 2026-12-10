@@ -26,6 +26,7 @@ from app.services.accounts import AccountsService
 from app.services.albums import AlbumsService
 from app.services.auth import AuthService
 from app.services.chat import ChatService
+from app.services.chat_push import ChatPushService
 from app.services.comments import CommentsService
 from app.services.exports import ExportsService
 from app.services.invitations import InvitationsService
@@ -175,6 +176,13 @@ async def get_chat_service(
 
 
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+
+
+async def get_chat_push_service(request: Request) -> ChatPushService | None:
+    return request.app.state.chat_push
+
+
+ChatPushDep = Annotated[ChatPushService | None, Depends(get_chat_push_service)]
 
 
 async def get_albums_service(session: DbSessionDep) -> AlbumsService:

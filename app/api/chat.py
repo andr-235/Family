@@ -1,10 +1,14 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response, WebSocket
+from fastapi import APIRouter, BackgroundTasks, Query, Response, WebSocket
 
 from app.infrastructure.http.chat_socket import serve_chat_socket
-from app.infrastructure.http.dependencies import ChatServiceDep, CurrentAccountDep
+from app.infrastructure.http.dependencies import (
+    ChatPushDep,
+    ChatServiceDep,
+    CurrentAccountDep,
+)
 from app.infrastructure.http.errors import SESSION_REQUIRED
 from app.schemas.chat import (
     ChatEdit,
@@ -81,12 +85,16 @@ async def send_chat_message(
     service: ChatServiceDep,
     payload: ChatSend,
     response: Response,
+    background: BackgroundTasks,
+    push: ChatPushDep,
 ) -> ChatMessageResponse:
     message, created = await service.send(
         payload.id, account.id, payload.text, payload.reply_to_id, payload.media_refs()
     )
     if not created:
         response.status_code = 200
+    elif push is not None:
+        background.add_task(push.notify, message.author_id, message.position)
     return ChatMessageResponse.model_validate(message)
 
 

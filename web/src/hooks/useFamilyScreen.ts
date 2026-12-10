@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Post } from '../api/posts'
 
 export type FamilyScreen = 'feed' | 'new' | 'profile' | 'chat'
@@ -17,10 +17,20 @@ function findFeedCard(postId: string) {
   return document.querySelector<HTMLElement>(`.feed [data-post-id="${CSS.escape(postId)}"]`)
 }
 
-export function useFamilyScreen(linkedPostId?: string) {
+export function useFamilyScreen(linkedPostId?: string, chatRequest = 0) {
   const [screen, setScreen] = useState<Screen>(() =>
-    linkedPostId ? { name: 'linked-post', postId: linkedPostId } : { name: 'feed' },
+    chatRequest
+      ? { name: 'chat' }
+      : linkedPostId
+        ? { name: 'linked-post', postId: linkedPostId }
+        : { name: 'feed' },
   )
+  const handledChatRequest = useRef(chatRequest)
+  useEffect(() => {
+    if (chatRequest === handledChatRequest.current) return
+    handledChatRequest.current = chatRequest
+    setScreen({ name: 'chat' })
+  }, [chatRequest])
   const position = useRef<FeedPosition | null>(null)
 
   useLayoutEffect(() => {
