@@ -6,7 +6,7 @@ import { PostCaption } from '../../components/PostCaption'
 import { PostLike } from './PostLike'
 import { PostMeta } from '../../components/PostMeta'
 import { PostPhotoCarousel } from './media/PostPhotoCarousel'
-import { PostVideoPlayer } from './media/PostVideoPlayer'
+import { InlineVideoPlayer } from '../../components/InlineVideoPlayer'
 import { PostComments } from './comments/PostComments'
 
 type Props = {
@@ -58,7 +58,9 @@ export function PostCard({
         token={token}
         initialPhotoId={initialPhotoId}
       />
-      {video && <PostVideoPlayer key={video.id} video={video} token={token} />}
+      {video && (
+        <InlineVideoPlayer key={video.id} video={video} token={token} label="Видео в записи" />
+      )}
       {post.text &&
         (feedPreview ? (
           <PostCaption key={post.text} text={post.text} />
