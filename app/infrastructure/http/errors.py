@@ -106,8 +106,13 @@ async def _service_error_response(_request: Request, exc: Exception) -> JSONResp
         headers["Retry-After"] = str(exc.retry_after)
     elif isinstance(exc, InvalidSessionError):
         headers["WWW-Authenticate"] = "Bearer"
+    content: dict[str, object] = {"detail": detail}
+    if isinstance(exc, PhotoUploadNotFoundError) and exc.unavailable_ids:
+        content["unavailable_photo_ids"] = [
+            str(photo_id) for photo_id in exc.unavailable_ids
+        ]
     return JSONResponse(
         status_code=status,
-        content={"detail": detail},
+        content=content,
         headers=headers,
     )
