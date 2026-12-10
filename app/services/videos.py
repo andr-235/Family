@@ -64,20 +64,24 @@ class VideosService:
         self, post: Post, owner_id: UUID, video_id: UUID | None
     ) -> UUID | None:
         # The post and the one-time upload are changed in the same transaction.
-        video = None
-        if video_id is not None:
-            video = await self.repo.find(
-                owner_id, video_id, datetime.now(UTC), lock=True
-            )
-            if video is None or video.expires_at <= datetime.now(UTC):
-                raise VideoNotFoundError
-            await self.repo.remove(video)
+        video = (
+            await self.claim_upload(owner_id, video_id)
+            if video_id is not None
+            else None
+        )
         previous = post.video_key
         post.video_key = video.id if video else None
         post.video_content_type = video.content_type if video else None
         post.video_size_bytes = video.size_bytes if video else None
         post.video_duration_ms = video.duration_ms if video else None
         return previous
+
+    async def claim_upload(self, owner_id: UUID, video_id: UUID) -> VideoUpload:
+        video = await self.repo.find(owner_id, video_id, datetime.now(UTC), lock=True)
+        if video is None or video.expires_at <= datetime.now(UTC):
+            raise VideoNotFoundError
+        await self.repo.remove(video)
+        return video
 
     async def original(self, owner_id: UUID, video_id: UUID) -> tuple[Path, str]:
         async with self.begin():

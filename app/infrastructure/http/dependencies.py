@@ -11,6 +11,7 @@ from app.infrastructure.media_storage import MediaStorage
 from app.models.account import Account
 from app.repositories.accounts import AccountsRepository
 from app.repositories.albums import AlbumsRepository
+from app.repositories.chat import ChatRepository
 from app.repositories.comments import CommentsRepository
 from app.repositories.exports import ExportsRepository
 from app.repositories.invitations import InvitationsRepository
@@ -23,6 +24,7 @@ from app.schemas.photos import PhotoZipRequest
 from app.services.accounts import AccountsService
 from app.services.albums import AlbumsService
 from app.services.auth import AuthService
+from app.services.chat import ChatService
 from app.services.comments import CommentsService
 from app.services.exports import ExportsService
 from app.services.invitations import InvitationsService
@@ -155,6 +157,17 @@ async def get_videos_service(request: Request, session: DbSessionDep) -> VideosS
 
 
 VideosServiceDep = Annotated[VideosService, Depends(get_videos_service)]
+
+
+async def get_chat_service(
+    session: DbSessionDep,
+    photos: PhotosServiceDep,
+    videos: VideosServiceDep,
+) -> ChatService:
+    return ChatService(ChatRepository(session), photos, videos, session.begin)
+
+
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 
 
 async def get_albums_service(session: DbSessionDep) -> AlbumsService:

@@ -12,10 +12,15 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import select, update
+from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 
 from app.cli import create_owner
 from app.console.accounts import run_accounts_cli
+from app.core.db import open_db_engine
 from app.core.utils.tokens import hash_token
 from app.models.post import Post
 from app.models.post_comment import PostComment
@@ -50,8 +55,208 @@ class FamilyHttpIntegrationTest(DatabaseTestCase):
         await self._check_posts(owner, owner_id, member)
         await self._check_archive(owner, member)
         await self._check_albums(owner, member)
-        await self._check_video(owner, member)
+        video = await self._check_video(owner, member)
         await self._check_uploaded_photo_claim(owner, member)
+        await self._check_chat(owner, member, video)
+        await self._check_chat_downgrade_guard()
+
+    async def _check_chat(self, owner: str, member: str, video: bytes) -> None:
+        chat = f"{PREFIX}/chat"
+        messages = f"{chat}/messages"
+        await self._status(401, "GET", messages)
+        await self._status(
+            401, "POST", messages, payload={"id": str(uuid4()), "text": "Privado"}
+        )
+
+        async def send_and_assert(payload: dict, expected: int, bearer: str) -> dict:
+            status, _, data = await request(
+                app, "POST", messages, bearer=bearer, payload=payload
+            )
+            self.assertEqual(status, expected)
+            assert isinstance(data, dict)
+            return data
+
+        status, _, uploaded = await request(
+            app, "POST", f"{PREFIX}/photos", bearer=owner, form=[("file", png("blue"))]
+        )
+        self.assertEqual(status, 201)
+        first = {
+            "id": str(uuid4()),
+            "text": "К озеру?",
+            "attachments": photo_refs(uploaded["photo_id"]),
+        }
+        await self._status(404, "POST", messages, bearer=member, payload=first)
+        responses = await asyncio.gather(
+            *(
+                request(app, "POST", messages, bearer=owner, payload=first)
+                for _ in range(2)
+            )
+        )
+        self.assertEqual(sorted(row[0] for row in responses), [200, 201])
+        sent = next(body for status, _, body in responses if status == 201)
+        self.assertEqual(sent["id"], first["id"])
+        photo_url = sent["attachments"][0]["url"]
+        await self._status(401, "GET", photo_url)
+        await self._status(200, "GET", photo_url, bearer=member)
+        await self._status(409, "POST", messages, bearer=member, payload=first)
+
+        reply = await send_and_assert(
+            {"id": str(uuid4()), "reply_to_id": sent["id"], "text": "Да"}, 201, member
+        )
+        self.assertEqual(reply["reply"]["text"], "К озеру?")
+        status, headers, opening = await request(
+            app, "GET", f"{messages}?limit=1", bearer=member
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"cache-control"], b"private, no-store")
+        self.assertEqual([item["id"] for item in opening["items"]], [sent["id"]])
+        status, _, newer = await request(
+            app,
+            "GET",
+            f"{messages}?after={opening['newer_cursor']}&limit=1",
+            bearer=member,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in newer["items"]], [reply["id"]])
+        status, _, older = await request(
+            app,
+            "GET",
+            f"{messages}?before={newer['older_cursor']}&limit=1",
+            bearer=member,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in older["items"]], [sent["id"]])
+        status, _, state = await request(app, "GET", chat, bearer=member)
+        self.assertEqual(status, 200)
+        self.assertEqual(state["unread_count"], 1)
+        self.assertEqual(state["first_unread_id"], sent["id"])
+        later = await send_and_assert(
+            {"id": str(uuid4()), "text": "В девять"}, 201, owner
+        )
+        status, _, tail = await request(
+            app, "GET", f"{messages}?after={reply['position']}", bearer=member
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in tail["items"]], [later["id"]])
+        status, _, state = await request(app, "GET", chat, bearer=member)
+        self.assertEqual(status, 200)
+        self.assertEqual(state["unread_count"], 2)
+
+        await self._status(
+            404,
+            "PUT",
+            f"{chat}/read",
+            bearer=member,
+            payload={"through_message_id": reply["id"]},
+        )
+        for boundary, expected_position, count in (
+            (sent, sent["position"], 1),
+            (later, later["position"], 0),
+            (sent, later["position"], 0),
+        ):
+            status, _, read = await request(
+                app,
+                "PUT",
+                f"{chat}/read",
+                bearer=member,
+                payload={"through_message_id": boundary["id"]},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(read["own_read_position"], expected_position)
+            self.assertEqual(read["unread_count"], count)
+
+        await self._status(204, "DELETE", f"{messages}/{later['id']}", bearer=owner)
+
+        message = f"{messages}/{sent['id']}"
+        await self._status(
+            403, "PATCH", message, bearer=member, payload={"text": "Чужое"}
+        )
+        await self._status(403, "DELETE", message, bearer=member)
+        await self._status(
+            404,
+            "PATCH",
+            message,
+            bearer=owner,
+            payload={
+                "text": "Не должно сохраниться",
+                "attachments": photo_refs(uuid4()),
+            },
+        )
+        status, _, history = await request(app, "GET", messages, bearer=member)
+        self.assertEqual(status, 200)
+        self.assertEqual(history["items"][0]["text"], "К озеру?")
+        self.assertEqual(history["items"][0]["attachments"][0]["url"], photo_url)
+
+        status, _, replacement = await request(
+            app, "POST", f"{PREFIX}/photos", bearer=owner, form=[("file", png("green"))]
+        )
+        self.assertEqual(status, 201)
+        replacement_ref = photo_refs(replacement["photo_id"])[0]
+        status, _, edited = await request(
+            app,
+            "PATCH",
+            message,
+            bearer=owner,
+            payload={"attachments": [replacement_ref, first["attachments"][0]]},
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNotNone(edited["edited_at"])
+        self.assertEqual(
+            [item["id"] for item in edited["attachments"]],
+            [replacement["photo_id"], uploaded["photo_id"]],
+        )
+        new_url = edited["attachments"][0]["url"]
+        await self._status(200, "GET", new_url, bearer=member)
+        await self._status(
+            200,
+            "PATCH",
+            message,
+            bearer=owner,
+            payload={"attachments": [replacement_ref]},
+        )
+        await self._status(404, "GET", photo_url, bearer=owner)
+        await self._status(404, "GET", photo_url, bearer=member)
+
+        status, _, staged_video = await request(
+            app, "POST", f"{PREFIX}/videos", bearer=owner, form=[("file", video)]
+        )
+        self.assertEqual(status, 201)
+        status, _, edited_video = await request(
+            app,
+            "PATCH",
+            message,
+            bearer=owner,
+            payload={
+                "attachments": [{"type": "video", "id": staged_video["video_id"]}]
+            },
+        )
+        self.assertEqual(status, 200)
+        video_url = edited_video["attachments"][0]["url"]
+        status, _, content = await request(app, "GET", video_url, bearer=member)
+        self.assertEqual((status, content), (200, video))
+        await self._status(404, "GET", new_url, bearer=member)
+
+        await self._status(204, "DELETE", message, bearer=owner)
+        await self._status(404, "GET", video_url, bearer=member)
+        await self._status(404, "POST", messages, bearer=owner, payload=first)
+        status, _, history = await request(app, "GET", messages, bearer=member)
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in history["items"]], [reply["id"]])
+        self.assertEqual(history["items"][0]["reply"]["id"], sent["id"])
+        self.assertTrue(history["items"][0]["reply"]["deleted"])
+        self.assertIsNone(history["items"][0]["reply"]["text"])
+
+    async def _check_chat_downgrade_guard(self) -> None:
+        def downgrade(connection: Connection) -> None:
+            config = Config(
+                toml_file=Path(__file__).resolve().parents[2] / "pyproject.toml",
+                attributes={"connection": connection},
+            )
+            command.downgrade(config, "6f91b32eac04")
+
+        async with open_db_engine() as engine, engine.connect() as connection:
+            with self.assertRaisesRegex(DBAPIError, "chat history exists"):
+                await connection.run_sync(downgrade)
 
     async def _check_uploaded_photo_claim(self, owner: str, member: str) -> None:
         original = png("blue")
@@ -123,7 +328,7 @@ class FamilyHttpIntegrationTest(DatabaseTestCase):
         await self._status(404, "GET", staged_url, bearer=member)
         await self._status(404, "POST", zip_url, bearer=member, payload=source)
 
-    async def _check_video(self, owner: str, member: str) -> None:
+    async def _check_video(self, owner: str, member: str) -> bytes:
         with TemporaryDirectory() as folder:
             fixture = Path(folder) / "short.mp4"
             run(
@@ -191,6 +396,7 @@ class FamilyHttpIntegrationTest(DatabaseTestCase):
         await self._status(204, "DELETE", post_url, bearer=owner)
         await self._status(404, "GET", url, bearer=member)
         self.assertFalse(video_path.exists())
+        return original
 
     async def test_cors_preflight(self) -> None:
         for origin, expected in ((ORIGIN, 200), ("https://other.example", 400)):

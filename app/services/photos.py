@@ -126,7 +126,9 @@ class PhotosService:
         photo = photos[0]
         return self.storage.path(photo.storage_key), photo.content_type
 
-    async def _claim(self, owner_id: UUID, ids: list[UUID]) -> dict[UUID, StoredPhoto]:
+    async def claim_uploads(
+        self, owner_id: UUID, ids: list[UUID]
+    ) -> dict[UUID, StoredPhoto]:
         # Runs in the owning feature's transaction, together with the attachment.
         rows = await self.repo.find(owner_id, ids, datetime.now(UTC), lock=True)
         now = datetime.now(UTC)
@@ -150,7 +152,7 @@ class PhotosService:
             )
         old = {photo.id: photo for photo in existing}
         pending = [photo_id for photo_id in ids if photo_id not in old]
-        files = await self._claim(owner_id, pending) if pending else {}
+        files = await self.claim_uploads(owner_id, pending) if pending else {}
         new: list[PostPhoto] = []
         for position, photo_id in enumerate(ids, start=1):
             photo = old.pop(photo_id, None)

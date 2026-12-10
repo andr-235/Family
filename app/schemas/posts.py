@@ -17,6 +17,7 @@ from pydantic_core import PydanticCustomError
 from app.core.post_limits import MAX_PHOTOS
 from app.models.post_like import LikeType
 from app.schemas.albums import AlbumResponse
+from app.schemas.attachments import AttachmentRef
 from app.schemas.pagination import OffsetPage, OffsetQuery
 from app.schemas.photos import PhotoResponse
 from app.schemas.videos import VideoResponse
@@ -86,13 +87,6 @@ class FeedQuery(OffsetQuery):
     cursor: str | None = Field(
         default=None, min_length=1, max_length=512, pattern=r"^[A-Za-z0-9_-]+$"
     )
-
-
-class AttachmentRef(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    type: Literal["photo", "video"]
-    id: UUID = Field(strict=False)
 
 
 def _split_attachments(

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.account import Account
+from app.models.chat import ChatAttachment
 from app.models.media_cleanup import PendingMediaDeletion
 from app.models.post import Post
 from app.models.post_favorite import PostFavorite
@@ -147,6 +148,9 @@ class AccountsRepository:
                 select(
                     Post.video_size_bytes, Post.deleted_at.is_not(None), true()
                 ).where(Post.video_key.is_not(None)),
+                select(
+                    ChatAttachment.size_bytes, false(), ChatAttachment.type == "video"
+                ),
                 select(
                     PendingMediaDeletion.size_bytes,
                     true(),
