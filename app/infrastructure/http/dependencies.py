@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.utils.passwords import verify_password
+from app.infrastructure.chat_events import ChatEvents
 from app.infrastructure.http.file_responses import ZipResponse, open_zip
 from app.infrastructure.media_storage import MediaStorage
 from app.models.account import Account
@@ -49,6 +50,7 @@ async def get_auth_service(
     request: Request,
     session: DbSessionDep,
 ) -> AuthService:
+    events: ChatEvents = request.app.state.chat_events
     return AuthService(
         accounts=AccountsRepository(session),
         sessions=SessionsRepository(session),
@@ -56,6 +58,7 @@ async def get_auth_service(
         begin=session.begin,
         session_ttl=request.app.state.session_ttl,
         limiter=request.app.state.login_limiter,
+        sessions_changed=events.revalidate_sessions,
     )
 
 
@@ -160,11 +163,15 @@ VideosServiceDep = Annotated[VideosService, Depends(get_videos_service)]
 
 
 async def get_chat_service(
+    request: Request,
     session: DbSessionDep,
     photos: PhotosServiceDep,
     videos: VideosServiceDep,
 ) -> ChatService:
-    return ChatService(ChatRepository(session), photos, videos, session.begin)
+    events: ChatEvents = request.app.state.chat_events
+    return ChatService(
+        ChatRepository(session), photos, videos, session.begin, changed=events.publish
+    )
 
 
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]

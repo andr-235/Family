@@ -108,18 +108,19 @@ class ChatRepository:
         )
         return bool(await self.session.scalar(select(statement.exists())))
 
-    async def advance_read(self, account_id: UUID, position: int) -> None:
+    async def advance_read(self, account_id: UUID, position: int) -> bool:
         statement = insert(ChatRead).values(
             account_id=account_id, last_read_position=position
         )
-        await self.session.execute(
+        updated = await self.session.scalar(
             statement.on_conflict_do_update(
                 index_elements=[ChatRead.account_id],
                 set_={"last_read_position": statement.excluded.last_read_position},
                 where=ChatRead.last_read_position
                 < statement.excluded.last_read_position,
-            )
+            ).returning(ChatRead.account_id)
         )
+        return updated is not None
 
     async def replace_attachments(
         self, message: ChatMessage, attachments: list[ChatAttachment], now: datetime

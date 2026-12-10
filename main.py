@@ -17,6 +17,7 @@ from app.api.videos import router as videos_router
 from app.core.config import CorsSettings
 from app.core.lifespan import lifespan
 from app.core.middleware import API_V1_PREFIX, apply_api_cache_policy, log_request
+from app.infrastructure.chat_events import ChatEvents
 from app.infrastructure.http.errors import (
     install_service_errors,
     internal_server_error,
@@ -24,6 +25,8 @@ from app.infrastructure.http.errors import (
 )
 
 app = FastAPI(lifespan=lifespan)
+app.state.chat_events = ChatEvents()
+app.state.allowed_origins = CorsSettings().allowed_origins
 app.include_router(health_router)
 api_v1 = APIRouter(prefix=API_V1_PREFIX)
 api_v1.include_router(auth_router)
@@ -42,7 +45,7 @@ install_service_errors(app)
 app.middleware("http")(log_request)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CorsSettings().allowed_origins,
+    allow_origins=app.state.allowed_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )

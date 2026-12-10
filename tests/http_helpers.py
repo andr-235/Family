@@ -1,8 +1,43 @@
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from io import BytesIO
+from socket import socket
 from uuid import UUID
 
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
+from uvicorn import Config, Server
+
+
+@asynccontextmanager
+async def serve_test_socket(app: FastAPI) -> AsyncIterator[str]:
+    with socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = Server(
+            Config(
+                app,
+                lifespan="off",
+                log_level="warning",
+                access_log=False,
+                ws="websockets-sansio",
+                ws_max_size=1024,
+            )
+        )
+        running = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            async with asyncio.timeout(5):
+                while not server.started:
+                    if running.done():
+                        running.result()
+                        raise RuntimeError("Test WebSocket server stopped")
+                    await asyncio.sleep(0.01)
+            yield f"127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(running, 10)
 
 
 async def request(

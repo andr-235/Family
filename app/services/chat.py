@@ -31,11 +31,14 @@ class ChatService:
         photos: PhotosService,
         videos: VideosService,
         begin: Callable[[], AbstractAsyncContextManager[object]],
+        *,
+        changed: Callable[[], None] | None = None,
     ) -> None:
         self.repo = repo
         self.photos = photos
         self.videos = videos
         self.begin = begin
+        self._changed = changed
 
     async def state(self, reader_id: UUID) -> ChatState:
         async with self.begin():
@@ -108,7 +111,9 @@ class ChatService:
                 attachments=attachments,
             )
             await self.repo.add(message)
-            return message, True
+        if self._changed is not None:
+            self._changed()
+        return message, True
 
     async def _attachments(
         self, author_id: UUID, refs: list[ChatMediaRef], existing: list[ChatAttachment]
@@ -184,7 +189,10 @@ class ChatService:
             ):
                 raise InvalidChatMessageError
             current = [(item.type, item.id) for item in message.attachments]
-            if next_text != message.text or (media is not None and media != current):
+            changed = next_text != message.text or (
+                media is not None and media != current
+            )
+            if changed:
                 now = datetime.now(UTC)
                 if media is not None and media != current:
                     attachments = await self._attachments(
@@ -193,7 +201,9 @@ class ChatService:
                     await self.repo.replace_attachments(message, attachments, now)
                 message.text = next_text
                 message.edited_at = now
-            return message
+        if changed and self._changed is not None:
+            self._changed()
+        return message
 
     async def delete(self, message_id: UUID, author_id: UUID) -> None:
         async with self.begin():
@@ -203,11 +213,16 @@ class ChatService:
                 await self.repo.replace_attachments(message, [], now)
             message.text = None
             message.deleted_at = now
+        if self._changed is not None:
+            self._changed()
 
     async def mark_read(self, reader_id: UUID, through_message_id: UUID) -> ChatState:
         async with self.begin():
             message = await self.repo.get(through_message_id)
             if message is None or message.deleted or message.author_id == reader_id:
                 raise ChatMessageNotFoundError
-            await self.repo.advance_read(reader_id, message.position)
-            return await self.repo.state(reader_id)
+            changed = await self.repo.advance_read(reader_id, message.position)
+            state = await self.repo.state(reader_id)
+        if changed and self._changed is not None:
+            self._changed()
+        return state
