@@ -38,6 +38,7 @@ class AuthService:
         begin: Callable[[], AbstractAsyncContextManager[object]],
         session_ttl: timedelta,
         limiter: LoginLimiter | None = None,
+        sessions_changed: Callable[[], None] | None = None,
     ) -> None:
         if session_ttl <= timedelta(0):
             # The message is diagnostic only: callers validate their own input.
@@ -49,6 +50,7 @@ class AuthService:
         self.begin = begin
         self.session_ttl = session_ttl
         self._limiter = limiter
+        self._sessions_changed = sessions_changed
 
     async def login(self, login: str, password: str) -> tuple[str, datetime]:
         limiter = self._limiter
@@ -123,6 +125,8 @@ class AuthService:
                 raise WrongCurrentPasswordError
             account.password_hash = await hash_password(new_password)
             await self._sessions.delete_others(account.id, current_id)
+        if self._sessions_changed is not None:
+            self._sessions_changed()
 
     async def revoke_other_sessions(self, token: str) -> None:
         async with self.begin():
@@ -131,6 +135,8 @@ class AuthService:
                 raise InvalidSessionError
             current_id, account = active
             await self._sessions.delete_others(account.id, current_id)
+        if self._sessions_changed is not None:
+            self._sessions_changed()
 
     async def _lock_session_account(
         self, token_hash: str
@@ -158,4 +164,6 @@ class AuthService:
 
         if account_id is None:
             raise InvalidSessionError
+        if self._sessions_changed is not None:
+            self._sessions_changed()
         logger.info("Session revoked | account_id={}", account_id)

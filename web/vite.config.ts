@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
       port: readPort('WEB_DEV_PORT', WEB_DEV_PORT, 5173),
       strictPort: true,
       proxy: {
-        '/api/': `http://127.0.0.1:${apiPort}`,
+        '/api/': { target: `http://127.0.0.1:${apiPort}`, ws: true },
       },
     },
   }

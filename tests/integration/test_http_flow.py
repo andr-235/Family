@@ -17,6 +17,8 @@ from alembic.config import Config
 from sqlalchemy import select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosedError
 
 from app.cli import create_owner
 from app.console.accounts import run_accounts_cli
@@ -27,7 +29,14 @@ from app.models.post_comment import PostComment
 from app.models.post_photo import PostPhoto
 from app.models.session import LoginSession
 from main import app
-from tests.http_helpers import photo_refs, png, post_photos, post_video, request
+from tests.http_helpers import (
+    photo_refs,
+    png,
+    post_photos,
+    post_video,
+    request,
+    serve_test_socket,
+)
 from tests.integration import DatabaseTestCase, requires_http_integration_database
 
 PREFIX = "/api/v1"
@@ -59,6 +68,7 @@ class FamilyHttpIntegrationTest(DatabaseTestCase):
         await self._check_uploaded_photo_claim(owner, member)
         await self._check_chat(owner, member, video)
         await self._check_chat_downgrade_guard()
+        await self._check_live_chat(owner, member)
 
     async def _check_chat(self, owner: str, member: str, video: bytes) -> None:
         chat = f"{PREFIX}/chat"
@@ -257,6 +267,74 @@ class FamilyHttpIntegrationTest(DatabaseTestCase):
         async with open_db_engine() as engine, engine.connect() as connection:
             with self.assertRaisesRegex(DBAPIError, "chat history exists"):
                 await connection.run_sync(downgrade)
+
+    async def _check_live_chat(self, owner: str, member: str) -> None:
+        async with serve_test_socket(app) as address:
+            await self._exercise_live_chat(address, owner, member)
+
+    async def _exercise_live_chat(self, loopback: str, owner: str, member: str) -> None:
+        endpoint = f"ws://{loopback}{PREFIX}/chat/ws"
+        messages = f"{PREFIX}/chat/messages"
+        auth = json.dumps({"type": "auth", "token": member})
+        signal = {"type": "chat.changed"}
+        async with connect(endpoint, origin=f"http://{loopback}", proxy=None) as ws:
+            await ws.send(auth)
+            self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 5)), signal)
+            status, _, first = await request(
+                app,
+                "POST",
+                messages,
+                bearer=owner,
+                payload={"id": str(uuid4()), "text": "Старый текст"},
+            )
+            self.assertEqual(status, 201)
+            self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 5)), signal)
+            removed_id = uuid4()
+            await self._status(
+                201,
+                "POST",
+                messages,
+                bearer=owner,
+                payload={"id": str(removed_id), "text": "Удаляемое сообщение"},
+            )
+            self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 5)), signal)
+
+        await self._status(204, "DELETE", f"{messages}/{removed_id}", bearer=owner)
+        await self._status(
+            200,
+            "PATCH",
+            f"{messages}/{first['id']}",
+            bearer=owner,
+            payload={"text": "Правка без соединения"},
+        )
+        await self._status(
+            201,
+            "POST",
+            messages,
+            bearer=owner,
+            payload={"id": str(uuid4()), "text": "Новое без соединения"},
+        )
+
+        async with connect(endpoint, origin=f"http://{loopback}", proxy=None) as ws:
+            await ws.send(auth)
+            self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 5)), signal)
+            status, _, history = await request(
+                app,
+                "GET",
+                f"{messages}?after={first['position'] - 1}",
+                bearer=member,
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                [item["text"] for item in history["items"]],
+                ["Правка без соединения", "Новое без соединения"],
+            )
+            await self._status(204, "POST", f"{PREFIX}/auth/logout", bearer=member)
+            with self.assertRaises(ConnectionClosedError) as error:
+                await asyncio.wait_for(ws.recv(), 5)
+            received = error.exception.rcvd
+            assert received is not None
+            self.assertEqual(received.code, 1008)
 
     async def _check_uploaded_photo_claim(self, owner: str, member: str) -> None:
         original = png("blue")

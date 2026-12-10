@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SecretStr,
     computed_field,
     field_validator,
     model_validator,
@@ -50,6 +51,23 @@ class ChatEdit(BaseModel):
 class ChatSend(ChatEdit):
     id: UUID
     reply_to_id: UUID | None = None
+
+
+class ChatSocketAuth(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    type: Literal["auth"]
+    token: Annotated[SecretStr, Field(min_length=1, max_length=128)]
+
+    @field_validator("token")
+    @classmethod
+    def validate_token(cls, value: SecretStr) -> SecretStr:
+        token = value.get_secret_value()
+        if not (
+            token.isascii() and all(char.isalnum() or char in "_-" for char in token)
+        ):
+            raise ValueError("Invalid session token")
+        return value
 
 
 class ChatHistoryQuery(BaseModel):

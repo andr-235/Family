@@ -173,6 +173,57 @@ class ChatServiceTest(IsolatedAsyncioTestCase):
             await self.service.mark_read(self.author, self.message.id)
         self.repo.advance_read.assert_not_called()
 
+    async def test_publish_runs_after_commit_and_not_for_replays_or_failed_commits(
+        self,
+    ) -> None:
+        lifecycle = []
+        fail_commit = False
+
+        @asynccontextmanager
+        async def begin():
+            yield
+            if fail_commit:
+                raise RuntimeError("commit failed")
+            lifecycle.append("commit")
+
+        service = ChatService(
+            self.repo,
+            self.photos,
+            self.videos,
+            begin,
+            changed=lambda: lifecycle.append("changed"),
+        )
+        self.repo.get.return_value = None
+        await service.send(self.message.id, self.author, "Новое", None, [])
+        self.assertEqual(lifecycle, ["commit", "changed"])
+
+        self.repo.get.return_value = self.message
+        await service.send(self.message.id, self.author, "Новое", None, [])
+        self.assertEqual(lifecycle, ["commit", "changed", "commit"])
+
+        fail_commit = True
+        with self.assertRaisesRegex(RuntimeError, "commit failed"):
+            await service.edit(
+                self.message.id,
+                self.author,
+                text="Не сохранено",
+                update_text=True,
+                media=None,
+            )
+        self.assertEqual(lifecycle, ["commit", "changed", "commit"])
+
+    async def test_only_advancing_read_boundary_publishes(self) -> None:
+        change = Mock()
+        service = ChatService(
+            self.repo, self.photos, self.videos, transaction, changed=change
+        )
+        self.repo.get.return_value = self.message
+        self.repo.advance_read.side_effect = [True, False]
+        self.repo.state.return_value = ChatState(0, None, 5, 0)
+        await service.mark_read(self.reader, self.message.id)
+        await service.mark_read(self.reader, self.message.id)
+        change.assert_called_once()
+
     def test_quote_has_no_content_after_deletion(self) -> None:
         reply = self.make_message(6)
         reply.reply = self.message

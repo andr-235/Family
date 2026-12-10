@@ -1,8 +1,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Response, WebSocket
 
+from app.infrastructure.http.chat_socket import serve_chat_socket
 from app.infrastructure.http.dependencies import ChatServiceDep, CurrentAccountDep
 from app.infrastructure.http.errors import SESSION_REQUIRED
 from app.schemas.chat import (
@@ -20,6 +21,11 @@ MESSAGE_BODY_LIMIT = 64 * 1024
 NOT_FOUND = {"description": "Сообщение или вложение недоступно"}
 AUTHOR_ONLY = {"description": "Изменять сообщение может только автор"}
 BODY_TOO_LARGE = {"description": "Слишком большое тело запроса"}
+
+
+@router.websocket("/ws")
+async def chat_websocket(socket: WebSocket) -> None:
+    await serve_chat_socket(socket)
 
 
 @router.get(
