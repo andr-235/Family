@@ -30,6 +30,15 @@ ORIGINALS = (
     "FROM posts WHERE video_key IS NOT NULL AND deleted_at IS NULL"
 )
 
+CHAT_TABLE_EXISTS = "SELECT to_regclass('chat_message_attachments') IS NOT NULL"
+CHAT_ORIGINALS = (
+    " UNION ALL SELECT replace(attachment.storage_key::text, '-', ''), "
+    "attachment.size_bytes "
+    "FROM chat_message_attachments AS attachment "
+    "JOIN chat_messages AS message ON message.id = attachment.message_id "
+    "WHERE message.deleted_at IS NULL"
+)
+
 
 class BackupError(Exception):
     pass
@@ -156,7 +165,13 @@ def check_media(path: Path) -> dict[str, int]:
 
 
 def require_originals(db: str, media: dict[str, int]) -> None:
-    rows = docker("exec", db, "sh", "-ec", PG + PSQL + ' -Atc "$1"', "sh", ORIGINALS)
+    query = PG + PSQL + ' -Atc "$1"'
+    chat_exists = docker("exec", db, "sh", "-ec", query, "sh", CHAT_TABLE_EXISTS)
+    if chat_exists not in {"t", "f"}:
+        raise BackupError("Не удалось определить наличие таблиц чата.")
+    # Older backups were created before the chat migration.
+    originals = ORIGINALS + CHAT_ORIGINALS if chat_exists == "t" else ORIGINALS
+    rows = docker("exec", db, "sh", "-ec", query, "sh", originals)
     for row in rows.splitlines():
         key, _, size = row.partition("|")
         if not size.isdecimal() or media.get(f"photos/{key}") != int(size):

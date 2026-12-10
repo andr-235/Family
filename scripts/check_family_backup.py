@@ -26,6 +26,7 @@ LOG_LEVEL=WARNING
 """
 PHOTO_KEY = uuid4()
 VIDEO_KEY = uuid4()
+CHAT_KEY = uuid4()
 ACCOUNT_ID = uuid4()
 PHOTO_POST = uuid4()
 DELETED_POST = uuid4()
@@ -45,6 +46,12 @@ VALUES (
     '{VIDEO_POST}', '{ACCOUNT_ID}', 'synthetic video', now(), '{VIDEO_KEY}',
     'video/mp4', 5, 1000
 );
+INSERT INTO chat_messages (id, author_id, text, created_at)
+VALUES ('{CHAT_KEY}', '{ACCOUNT_ID}', 'synthetic chat', now());
+INSERT INTO chat_message_attachments (
+    message_id, position, type, id, storage_key, content_type, size_bytes
+)
+VALUES ('{CHAT_KEY}', 1, 'photo', '{uuid4()}', '{CHAT_KEY}', 'image/png', 4);
 """
 SEED_DELETED = f"""
 INSERT INTO posts (id, author_id, text, created_at, deleted_at)
@@ -60,7 +67,8 @@ def database_rows(db: str) -> str:
         db,
         "sh",
         "-ec",
-        PG + PSQL + " -Atc 'SELECT text FROM posts ORDER BY text'",
+        PG + PSQL + " -Atc 'SELECT text FROM posts UNION ALL "
+        "SELECT text FROM chat_messages ORDER BY text'",
     )
 
 
@@ -119,6 +127,18 @@ def main() -> None:
                 f"printf photo > /data/photos/{PHOTO_KEY.hex}; "
                 f"printf video > /data/photos/{VIDEO_KEY.hex}",
             )
+            missing_copy = folder / "missing-chat-media"
+            try:
+                backup(source, missing_copy)
+            except BackupError as error:
+                assert "неполный оригинал" in str(error)
+                assert not (missing_copy / "manifest.json").exists()
+            else:
+                raise AssertionError("Backup accepted a missing chat original")
+            docker(*source_compose, "up", "-d", "--wait", "--no-deps", "api")
+            docker(
+                "exec", api, "sh", "-ec", f"printf chat > /data/photos/{CHAT_KEY.hex}"
+            )
             backup(source, folder / "running-copy")
             assert inspect(api, "{{.State.Running}}") == "true"
 
@@ -137,7 +157,7 @@ def main() -> None:
             assert (
                 database_rows(restored_db)
                 == database_rows(db)
-                == "pending cleanup\nsynthetic photo\nsynthetic video"
+                == "pending cleanup\nsynthetic chat\nsynthetic photo\nsynthetic video"
             )
             contents = docker(
                 "run",
@@ -150,8 +170,9 @@ def main() -> None:
                 "cat",
                 f"/media/photos/{PHOTO_KEY.hex}",
                 f"/media/photos/{VIDEO_KEY.hex}",
+                f"/media/photos/{CHAT_KEY.hex}",
             )
-            assert contents == "photovideo"
+            assert contents == "photovideochat"
             try:
                 restore(copy, env_file, target)
             except BackupError:
