@@ -8,6 +8,7 @@ from app.models.account import Account
 from app.models.chat import ChatAttachment, ChatMessage
 from app.models.post import Post
 from app.models.video_upload import VideoUpload
+from app.repositories.media_cleanup import queue_media_cleanup
 
 
 class VideosRepository:
@@ -41,6 +42,14 @@ class VideosRepository:
             VideoUpload.expires_at > now,
         )
         return await self.session.scalar(query.with_for_update() if lock else query)
+
+    async def cancel_upload(
+        self, owner_id: UUID, video_id: UUID, now: datetime
+    ) -> None:
+        video = await self.find(owner_id, video_id, now, lock=True)
+        if video is not None:
+            queue_media_cleanup(self.session, {video.id: (video.size_bytes, True)}, now)
+            await self.remove(video)
 
     async def expired(self, now: datetime) -> list[VideoUpload]:
         return list(

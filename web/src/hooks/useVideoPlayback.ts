@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getVideo } from '../api/videos'
 
-export function usePostVideo(token: string, videoId: string) {
+export function useVideoPlayback(token: string, videoId: string) {
   const [attempt, setAttempt] = useState(0)
   const [url, setUrl] = useState('')
   const [loading, setLoading] = useState(false)
@@ -36,5 +36,10 @@ export function usePostVideo(token: string, videoId: string) {
     setAttempt((value) => value + 1)
   }
 
-  return { url, loading, failed, load }
+  function playbackFailed() {
+    setUrl('')
+    setFailed(true)
+  }
+
+  return { url, loading, failed, load, playbackFailed }
 }

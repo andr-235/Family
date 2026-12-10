@@ -8,6 +8,7 @@ import { uploadVideo, type UploadedVideo } from '../api/videos'
 import { readPostDraft, savePostDraft } from '../storage/postDraft'
 
 import { validatePhotoFiles } from '../utils/photoFiles'
+import { validateVideoFile } from '../utils/videoFiles'
 
 type Preview = { file: File; url: string }
 type DraftPhoto = Preview | { id: string }
@@ -112,12 +113,9 @@ export function useNewPost(
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (!file || loadingDraft || request.current) return
-    if (file.size > 20_000_000) {
-      toast.error('Размер видео не должен превышать 20 МБ.')
-      return
-    }
-    if (!/\.(mp4|webm)$/i.test(file.name) && !['video/mp4', 'video/webm'].includes(file.type)) {
-      toast.error('Выбери видео MP4 или WebM.')
+    const error = validateVideoFile(file)
+    if (error) {
+      toast.error(error)
       return
     }
     setVideo(file)

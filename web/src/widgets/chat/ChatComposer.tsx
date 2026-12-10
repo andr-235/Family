@@ -1,7 +1,9 @@
 import { Check, Send, X } from 'lucide-react'
 import { Button } from '../../components/Button'
 import type { useChatComposer } from '../../hooks/useChatComposer'
+import { ChatAttachmentPickers } from './ChatAttachmentPickers'
 import { ChatPhotoFields } from './ChatPhotoFields'
+import { ChatVideoFields } from './ChatVideoFields'
 
 type Props = { token: string; composer: ReturnType<typeof useChatComposer> }
 
@@ -48,11 +50,9 @@ export function ChatComposer({ token, composer }: Props) {
           </Button>
         </div>
       )}
-      <ChatPhotoFields
-        token={token}
-        media={composer.media}
-        disabled={composer.photoPickerDisabled}
-      />
+      <ChatPhotoFields token={token} media={composer.media} disabled={composer.mediaDisabled} />
+      <ChatVideoFields media={composer.media} disabled={composer.mediaDisabled} />
+      <ChatAttachmentPickers media={composer.media} disabled={composer.mediaDisabled} />
       <textarea
         aria-label="Сообщение"
         placeholder="Сообщение"

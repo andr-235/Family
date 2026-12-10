@@ -2,9 +2,10 @@ import { api, authenticated } from './client'
 
 export type ChatAttachmentRef = { type: 'photo' | 'video'; id: string }
 
-type ChatAttachment = ChatAttachmentRef & {
+export type ChatAttachment = ChatAttachmentRef & {
   position: number
   content_type: string
+  duration_ms: number | null
   url: string
 }
 

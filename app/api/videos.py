@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.infrastructure.http.dependencies import CurrentAccountDep, VideosServiceDep
@@ -46,6 +46,21 @@ async def upload_video(
 ) -> VideoUploadResponse:
     video = await service.upload(account.id, file.file)
     return VideoUploadResponse(video_id=video.id, expires_at=video.expires_at)
+
+
+@router.delete(
+    "/uploads/{video_id}",
+    status_code=204,
+    response_class=Response,
+    responses={
+        204: {"description": "Неприкреплённая загрузка отменена"},
+        401: SESSION_REQUIRED,
+    },
+)
+async def cancel_video_upload(
+    video_id: UUID, account: CurrentAccountDep, service: VideosServiceDep
+) -> None:
+    await service.cancel_upload(account.id, video_id)
 
 
 @router.get(

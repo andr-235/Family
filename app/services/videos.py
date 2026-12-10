@@ -19,7 +19,9 @@ MAX_PENDING_UPLOADS = 5
 
 
 class VideoNotFoundError(Exception):
-    pass
+    def __init__(self, unavailable_id: UUID | None = None) -> None:
+        super().__init__()
+        self.unavailable_id = unavailable_id
 
 
 class VideoUploadLimitError(Exception):
@@ -76,10 +78,14 @@ class VideosService:
         post.video_duration_ms = video.duration_ms if video else None
         return previous
 
+    async def cancel_upload(self, owner_id: UUID, video_id: UUID) -> None:
+        async with self.begin():
+            await self.repo.cancel_upload(owner_id, video_id, datetime.now(UTC))
+
     async def claim_upload(self, owner_id: UUID, video_id: UUID) -> VideoUpload:
         video = await self.repo.find(owner_id, video_id, datetime.now(UTC), lock=True)
         if video is None or video.expires_at <= datetime.now(UTC):
-            raise VideoNotFoundError
+            raise VideoNotFoundError(video_id)
         await self.repo.remove(video)
         return video
 

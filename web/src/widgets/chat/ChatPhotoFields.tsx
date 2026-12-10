@@ -1,12 +1,12 @@
-import { Paperclip, RotateCcw, X } from 'lucide-react'
+import { RotateCcw, X } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { StoredPhotoPreview } from '../../components/StoredPhotoPreview'
-import type { useChatPhotos } from '../../hooks/useChatPhotos'
-import { isHeif, photoAccept, photoLimit } from '../../utils/photoFiles'
+import type { useChatMedia } from '../../hooks/useChatMedia'
+import { isHeif } from '../../utils/photoFiles'
 
 type Props = {
   token: string
-  media: ReturnType<typeof useChatPhotos>
+  media: ReturnType<typeof useChatMedia>
   disabled: boolean
 }
 
@@ -66,25 +66,6 @@ export function ChatPhotoFields({ token, media, disabled }: Props) {
           })}
         </ul>
       )}
-      <label
-        className="chat-photo-picker"
-        data-disabled={disabled || media.photos.length >= photoLimit}
-      >
-        <input
-          className="sr-only"
-          type="file"
-          accept={photoAccept}
-          multiple
-          disabled={disabled || media.photos.length >= photoLimit}
-          onChange={(event) => {
-            const files = Array.from(event.currentTarget.files ?? [])
-            event.currentTarget.value = ''
-            media.add(files)
-          }}
-        />
-        <Paperclip size={21} aria-hidden="true" />
-        <span className="sr-only">Добавить фото</span>
-      </label>
     </>
   )
 }

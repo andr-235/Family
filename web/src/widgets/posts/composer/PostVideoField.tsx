@@ -1,6 +1,7 @@
 import { Video } from 'lucide-react'
 import { Button } from '../../../components/Button'
 import type { useNewPost } from '../../../hooks/useNewPost'
+import { videoAccept } from '../../../utils/videoFiles'
 
 type Props = {
   composer: Pick<ReturnType<typeof useNewPost>, 'video' | 'busy' | 'chooseVideo' | 'removeVideo'>
@@ -15,7 +16,7 @@ export function PostVideoField({ composer }: Props) {
         <input
           className="sr-only"
           type="file"
-          accept="video/mp4,video/webm,.mp4,.webm"
+          accept={videoAccept}
           disabled={busy}
           onChange={chooseVideo}
         />

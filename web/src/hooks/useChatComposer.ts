@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import {
-  chatPhotos,
   getChatPage,
   updateChatMessage,
   sendChatMessage,
+  type ChatAttachmentRef,
   type ChatDraft,
   type ChatEdit,
   type ChatMessage,
@@ -12,13 +12,13 @@ import {
 import { HttpError } from '../api/client'
 import { chatHistoryKey, chatQuoteKey } from './useChatConnection'
 import { applyChatChange } from './useChatHistory'
-import { useChatPhotos } from './useChatPhotos'
+import { useChatMedia } from './useChatMedia'
 
-const unavailablePhotos = (error: unknown) =>
-  error instanceof HttpError && error.status === 404 ? error.unavailablePhotoIds : []
+const unavailableAttachments = (error: unknown) =>
+  error instanceof HttpError && error.status === 404 ? error.unavailableAttachmentIds : []
 
 const draftKey = ({ text, reply_to_id, attachments }: Omit<ChatDraft, 'id'>) =>
-  JSON.stringify([text, reply_to_id, attachments.map(({ id }) => id)])
+  JSON.stringify([text, reply_to_id, attachments])
 
 export function useChatComposer(token: string) {
   const client = useQueryClient()
@@ -27,12 +27,11 @@ export function useChatComposer(token: string) {
   const [edit, setEdit] = useState<{
     id: string
     text: string
-    hasVideo: boolean
-    photoIds: string[]
+    attachments: ChatAttachmentRef[]
   } | null>(null)
-  const draftPhotos = useChatPhotos(token)
-  const editPhotos = useChatPhotos(token)
-  const media = edit ? editPhotos : draftPhotos
+  const draftMedia = useChatMedia(token)
+  const editMedia = useChatMedia(token)
+  const media = edit ? editMedia : draftMedia
   const unconfirmedIds = useRef(new Map<string, string>())
   const replyId = reply?.id ?? null
   const quote = useQuery({
@@ -57,15 +56,15 @@ export function useChatComposer(token: string) {
     retry: false,
     onSuccess: async (_message, draft) => {
       unconfirmedIds.current.delete(draftKey(draft))
-      draftPhotos.reset([], false)
+      draftMedia.reset([], false)
       await client.invalidateQueries({ queryKey: chatHistoryKey })
       setText('')
       setReply(null)
     },
     onError: (error, draft) => {
-      const unavailable = unavailablePhotos(error)
+      const unavailable = unavailableAttachments(error)
       if (unavailable.length) {
-        draftPhotos.markUnavailable(unavailable)
+        draftMedia.markUnavailable(unavailable)
         unconfirmedIds.current.delete(draftKey(draft))
       } else if (
         draft.reply_to_id &&
@@ -84,29 +83,29 @@ export function useChatComposer(token: string) {
     retry: false,
     onSuccess: async (saved) => {
       await applyChatChange(client, saved.id, saved)
-      editPhotos.reset([], false)
+      editMedia.reset([], false)
       setEdit(null)
     },
-    onError: (error) => editPhotos.markUnavailable(unavailablePhotos(error)),
+    onError: (error) => editMedia.markUnavailable(unavailableAttachments(error)),
   })
 
   const pending = send.isPending || save.isPending
-  const rejectedPhotos = unavailablePhotos(send.error).length > 0
+  const rejectedMedia = unavailableAttachments(send.error).length > 0
   const rejectedReply =
-    !rejectedPhotos &&
+    !rejectedMedia &&
     replyId !== null &&
     send.error instanceof HttpError &&
     send.error.status === 404 &&
     send.variables?.reply_to_id === replyId &&
     (send.variables.attachments.length === 0 || quote.data === null)
   const replyMissing = replyId !== null && (quote.data === null || rejectedReply)
-  const failed = send.isError && !rejectedReply && !rejectedPhotos
+  const failed = send.isError && !rejectedReply && !rejectedMedia
   const canChoose = !pending && !failed
   const body = (edit?.text ?? text).trim() || null
   const canSubmit =
     !pending &&
-    media.photos.every((row) => 'stored' in row || row.uploaded) &&
-    Boolean(body || media.photos.length || edit?.hasVideo) &&
+    media.ready &&
+    Boolean(body || media.photos.length || media.video) &&
     (edit !== null || (!failed && !replyMissing))
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -115,12 +114,15 @@ export function useChatComposer(token: string) {
     const attachments = media.attachments()
     if (!attachments) return
     if (edit) {
-      const photosChanged =
-        attachments.length !== edit.photoIds.length ||
-        attachments.some(({ id }, index) => id !== edit.photoIds[index])
+      const attachmentsChanged =
+        attachments.length !== edit.attachments.length ||
+        attachments.some(({ id, type }, index) => {
+          const before = edit.attachments[index]
+          return id !== before.id || type !== before.type
+        })
       save.mutate({
         id: edit.id,
-        patch: { text: body, ...(!edit.hasVideo && photosChanged ? { attachments } : {}) },
+        patch: { text: body, ...(attachmentsChanged ? { attachments } : {}) },
       })
       return
     }
@@ -141,7 +143,7 @@ export function useChatComposer(token: string) {
     replyMissing,
     startReply: (message: ChatMessage) => {
       if (rejectedReply) send.reset()
-      editPhotos.reset()
+      editMedia.reset()
       setEdit(null)
       setReply(message)
     },
@@ -152,19 +154,12 @@ export function useChatComposer(token: string) {
     editing: edit !== null,
     startEdit: (message: ChatMessage) => {
       save.reset()
-      const hasVideo = message.attachments.some(({ type }) => type === 'video')
-      const photos = chatPhotos(message)
-      editPhotos.reset(photos)
-      setEdit({
-        id: message.id,
-        text: message.text ?? '',
-        hasVideo,
-        photoIds: photos.map(({ id }) => id),
-      })
+      editMedia.reset(message.attachments)
+      setEdit({ id: message.id, text: message.text ?? '', attachments: message.attachments })
     },
     cancelEdit: () => {
       save.reset()
-      editPhotos.reset()
+      editMedia.reset()
       setEdit(null)
     },
     submit,
@@ -172,7 +167,7 @@ export function useChatComposer(token: string) {
     canChoose,
     canSubmit,
     media,
-    photoPickerDisabled: pending || failed || Boolean(edit?.hasVideo),
+    mediaDisabled: pending || failed,
     editFailed: edit !== null && save.isError,
     failed,
     retry: () => {

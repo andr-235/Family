@@ -111,6 +111,8 @@ async def _service_error_response(_request: Request, exc: Exception) -> JSONResp
         content["unavailable_photo_ids"] = [
             str(photo_id) for photo_id in exc.unavailable_ids
         ]
+    if isinstance(exc, VideoNotFoundError) and exc.unavailable_id is not None:
+        content["unavailable_video_id"] = str(exc.unavailable_id)
     return JSONResponse(
         status_code=status,
         content=content,
