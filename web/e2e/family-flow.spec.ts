@@ -79,6 +79,7 @@ test('two family accounts invite, publish a photo, and permanently delete the po
 
     const { postUrl, photoUrl } =
       await test.step('Owner publishes a photo visible to both family members', async () => {
+        await owner.getByRole('button', { name: 'Лента', exact: true }).click()
         await owner.getByRole('button', { name: 'Новая запись', exact: true }).click()
         await owner.getByLabel('Текст или подпись к фото').fill(caption)
         await owner.getByLabel('Добавить фото').setInputFiles({
@@ -163,6 +164,30 @@ test('two family accounts invite, publish a photo, and permanently delete the po
         expect((await page.request.get(photoUrl, { headers })).status()).toBe(404)
       }
     })
+    await test.step('Two accounts exchange chat messages without reloading', async () => {
+      const firstText = 'Первое тестовое сообщение'
+      const secondText = 'Ответ второго участника'
+      for (const page of [owner, member]) {
+        await page.getByRole('button', { name: /^Чат(?:\s|$)/u }).click()
+        await expect(page.getByText('Сообщений пока нет')).toBeVisible()
+      }
+      await owner.getByRole('textbox', { name: 'Сообщение', exact: true }).fill(firstText)
+      await owner.getByRole('button', { name: 'Отправить', exact: true }).click()
+      await member.bringToFront()
+      await expect(member.getByRole('log').getByText(firstText, { exact: true })).toBeVisible()
+      await expect(owner.getByRole('log').getByText('Прочитано', { exact: true })).toBeVisible()
+
+      await member.getByRole('textbox', { name: 'Сообщение', exact: true }).fill(secondText)
+      await member.getByRole('button', { name: 'Отправить', exact: true }).click()
+      await expect(owner.getByRole('log').getByText(secondText, { exact: true })).toBeVisible()
+      const response = await owner.request.get('/api/v1/chat/messages?after=0', {
+        headers: ownerHeaders,
+      })
+      expect(response.status()).toBe(200)
+      const { items }: { items: { text: string }[] } = await response.json()
+      expect(items.map(({ text }) => text)).toEqual([firstText, secondText])
+    })
+
     await owner.getByRole('button', { name: 'Профиль', exact: true }).click()
     await expect(owner.getByRole('button', { name: 'Удалённые записи', exact: true })).toHaveCount(
       0,

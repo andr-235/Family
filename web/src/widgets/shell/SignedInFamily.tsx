@@ -29,6 +29,7 @@ export default function SignedInFamily({ session, account, busy, linkedPostId, o
   return (
     <QueryClientProvider client={queryClient}>
       <FamilyScreens
+        key={session.access_token}
         token={session.access_token}
         account={account}
         busy={busy}

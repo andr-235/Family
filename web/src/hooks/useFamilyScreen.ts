@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Post } from '../api/posts'
 
-export type FamilyScreen = 'feed' | 'new' | 'profile'
+export type FamilyScreen = 'feed' | 'new' | 'profile' | 'chat'
 
 type Screen =
   | {
