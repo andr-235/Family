@@ -79,6 +79,7 @@ test('two family accounts invite, publish a photo, and permanently delete the po
 
     const { postUrl, photoUrl } =
       await test.step('Owner publishes a photo visible to both family members', async () => {
+        await owner.getByRole('button', { name: 'Лента', exact: true }).click()
         await owner.getByRole('button', { name: 'Новая запись', exact: true }).click()
         await owner.getByLabel('Текст или подпись к фото').fill(caption)
         await owner.getByLabel('Добавить фото').setInputFiles({
