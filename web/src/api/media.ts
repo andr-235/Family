@@ -4,7 +4,7 @@ export async function uploadMedia<T>(
   path: '/photos' | '/videos',
   token: string,
   file: File,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   onProgress: (loaded: number, total?: number) => void,
 ): Promise<T> {
   const form = new FormData()

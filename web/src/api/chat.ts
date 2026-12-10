@@ -1,5 +1,15 @@
 import { api, authenticated } from './client'
 
+export type ChatAttachmentRef = { type: 'photo' | 'video'; id: string }
+
+type ChatAttachment = ChatAttachmentRef & {
+  position: number
+  content_type: string
+  url: string
+}
+
+export type ChatPhoto = ChatAttachment & { type: 'photo' }
+
 export type ChatMessage = {
   id: string
   author_id: string
@@ -7,6 +17,7 @@ export type ChatMessage = {
   text: string | null
   created_at: string
   edited_at: string | null
+  attachments: ChatAttachment[]
   reply: { id: string; author_id: string; text: string | null; deleted: boolean } | null
 }
 
@@ -23,7 +34,20 @@ export type ChatPage = {
   newer_cursor: number | null
 }
 
-export type ChatDraft = { id: string; text: string; reply_to_id: string | null }
+export type ChatDraft = {
+  id: string
+  text: string | null
+  reply_to_id: string | null
+  attachments: ChatAttachmentRef[]
+}
+
+export type ChatEdit = { text: string | null; attachments?: ChatAttachmentRef[] }
+
+export function chatPhotos(message: ChatMessage): ChatPhoto[] {
+  return message.attachments.filter(
+    (attachment): attachment is ChatPhoto => attachment.type === 'photo',
+  )
+}
 export type ChatCursor = { before?: number; after?: number; around?: string; limit?: number }
 
 export async function getChatState(token: string, signal?: AbortSignal) {
@@ -44,8 +68,8 @@ export async function markChatRead(token: string, id: string) {
     .data
 }
 
-export async function updateChatMessage(token: string, id: string, text: string) {
-  return (await api.patch<ChatMessage>('/chat/messages/' + id, { text }, authenticated(token))).data
+export async function updateChatMessage(token: string, id: string, patch: ChatEdit) {
+  return (await api.patch<ChatMessage>('/chat/messages/' + id, patch, authenticated(token))).data
 }
 
 export async function deleteChatMessage(token: string, id: string) {

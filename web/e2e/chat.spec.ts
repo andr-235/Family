@@ -1,248 +1,5 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
-
-const api = '/api/v1'
-const chat = api + '/chat'
-const owner = '11111111-1111-4111-8111-111111111111'
-const partner = '22222222-2222-4222-8222-222222222222'
-const expires = '2099-12-09T14:35:00Z'
-const token = 'fixture-chat-session'
-const changed = JSON.stringify({ type: 'chat.changed' })
-
-function message(position: number, text = `Сообщение ${position}`, author_id = partner) {
-  return {
-    id: `33333333-3333-4333-8333-${String(position).padStart(12, '0')}`,
-    author_id,
-    position,
-    text,
-    created_at: '2026-12-09T09:00:00Z',
-    edited_at: null as string | null,
-    reply_to_id: null as string | null,
-    attachments: [],
-  }
-}
-
-async function setup(
-  page: Page,
-  readPosition = 40,
-  readFailures = 0,
-  overrides: ReturnType<typeof message>[] = [],
-) {
-  let messages = Array.from({ length: 40 }, (_, index) => message(index + 1))
-    .filter(({ position }) => !overrides.some((row) => row.position === position))
-    .concat(overrides)
-    .sort((a, b) => a.position - b.position)
-  const deletedAuthors = new Map<string, string>()
-  let frontier = readPosition
-  let partnerFrontier = 0
-  let loseNextSendResponse = false
-  let historyRequests = 0
-  let historyUnavailable = false
-  const aroundRequests: string[] = []
-  const olderRequests: number[] = []
-  const readRequests: number[] = []
-  const sendIds: string[] = []
-  const sockets: WebSocketRoute[] = []
-  const remove = (position: number) => {
-    const target = messages.find((row) => row.position === position)
-    if (!target) return
-    deletedAuthors.set(target.id, target.author_id)
-    messages = messages.filter((row) => row.position !== position)
-  }
-  const toResponse = (row: ReturnType<typeof message>) => {
-    const id = row.reply_to_id
-    const target = messages.find((item) => item.id === id)
-    const author = id ? deletedAuthors.get(id) : undefined
-    const reply = target
-      ? { id: target.id, author_id: target.author_id, text: target.text, deleted: false }
-      : author
-        ? { id, author_id: author, text: null, deleted: true }
-        : null
-    return { ...row, reply }
-  }
-  const signalChange = () => sockets.forEach((socket) => socket.send(changed))
-  const state = () => {
-    const unread = messages.filter((row) => row.author_id === partner && row.position > frontier)
-    return {
-      unread_count: unread.length,
-      first_unread_id: unread[0]?.id ?? null,
-      own_read_position: frontier,
-      partner_read_position: partnerFrontier,
-    }
-  }
-
-  await page.routeWebSocket(/\/api\/v1\/chat\/ws(?:\?.*)?$/, (socket) => {
-    expect(new URL(socket.url()).search).toBe('')
-    socket.onMessage((frame) => {
-      expect(JSON.parse(frame.toString())).toEqual({ type: 'auth', token })
-      sockets.push(socket)
-      socket.send(changed)
-    })
-  })
-
-  await page.route('**/api/**', async (route) => {
-    const request = route.request()
-    const { pathname, searchParams } = new URL(request.url())
-    const method = request.method()
-    switch (pathname) {
-      case api + '/auth/login':
-        return route.fulfill({
-          json: { access_token: token, token_type: 'bearer', expires_at: expires },
-        })
-      case api + '/me':
-        return route.fulfill({
-          json: { id: owner, login: 'owner', role: 'owner', created_at: expires },
-        })
-      case api + '/profiles':
-        return route.fulfill({
-          json: [
-            { id: owner, display_name: 'Андрей', avatar_revision: null },
-            { id: partner, display_name: 'Участник семьи', avatar_revision: null },
-          ],
-        })
-      case api + '/posts':
-        return route.fulfill({ json: { items: [], limit: 20, next_cursor: null } })
-    }
-
-    expect(request.headers().authorization).toBe(`Bearer ${token}`)
-    if (pathname === chat && method === 'GET') return route.fulfill({ json: state() })
-    if (pathname === chat + '/read' && method === 'PUT') {
-      const row = messages.find(({ id }) => id === request.postDataJSON().through_message_id)
-      if (!row || row.author_id !== partner) return route.fulfill({ status: 404 })
-      readRequests.push(row.position)
-      if (readFailures > 0) {
-        readFailures -= 1
-        return route.fulfill({ status: 503 })
-      }
-      frontier = Math.max(frontier, row.position)
-      return route.fulfill({ json: state() })
-    }
-    if (pathname === chat + '/messages' && method === 'GET') {
-      historyRequests += 1
-      if (historyUnavailable) return route.fulfill({ status: 503 })
-      const limit = Number(searchParams.get('limit') ?? 30)
-      const before = searchParams.get('before')
-      const after = searchParams.get('after')
-      const anchor = messages.findIndex((row) => row.id === state().first_unread_id)
-      const around = searchParams.get('around')
-      let items
-      if (around !== null) {
-        aroundRequests.push(around)
-        const target = messages.findIndex((row) => row.id === around)
-        if (target < 0) return route.fulfill({ status: 404 })
-        const start = Math.max(0, target - Math.floor(limit / 2))
-        items = messages.slice(start, start + limit)
-      } else if (before !== null) {
-        olderRequests.push(Number(before))
-        items = messages.filter((row) => row.position < Number(before)).slice(-limit)
-      } else if (after !== null) {
-        items = messages.filter((row) => row.position > Number(after)).slice(0, limit)
-      } else {
-        const start =
-          anchor < 0
-            ? Math.max(0, messages.length - limit)
-            : Math.max(0, anchor - Math.floor(limit / 2))
-        items = messages.slice(start, start + limit)
-      }
-      const first = items[0]?.position
-      const last = items.at(-1)?.position
-      return route.fulfill({
-        json: {
-          items: items.map(toResponse),
-          older_cursor:
-            first !== undefined && messages.some((row) => row.position < first) ? first : null,
-          newer_cursor:
-            last !== undefined && messages.some((row) => row.position > last) ? last : null,
-        },
-      })
-    }
-    if (pathname === chat + '/messages' && method === 'POST') {
-      const {
-        id,
-        text,
-        reply_to_id = null,
-      } = request.postDataJSON() as {
-        id: string
-        text: string
-        reply_to_id?: string | null
-      }
-      expect(id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
-      sendIds.push(id)
-      const existing = messages.find((row) => row.id === id)
-      if (existing) return route.fulfill({ status: 200, json: toResponse(existing) })
-      if (reply_to_id && !messages.some((row) => row.id === reply_to_id)) {
-        return route.fulfill({ status: 404 })
-      }
-      const saved = {
-        ...message((messages.at(-1)?.position ?? 0) + 1, text, owner),
-        id,
-        reply_to_id,
-      }
-      messages.push(saved)
-      if (loseNextSendResponse) {
-        loseNextSendResponse = false
-        return route.abort('connectionreset')
-      }
-      return route.fulfill({ status: 201, json: toResponse(saved) })
-    }
-    const messagePath = chat + '/messages/'
-    if (pathname.startsWith(messagePath) && (method === 'PATCH' || method === 'DELETE')) {
-      const row = messages.find(({ id }) => id === pathname.slice(messagePath.length))
-      if (!row) return route.fulfill({ status: 404 })
-      if (row.author_id !== owner) return route.fulfill({ status: 403 })
-      if (method === 'DELETE') {
-        remove(row.position)
-        await route.fulfill({ status: 204 })
-      } else {
-        row.text = request.postDataJSON().text
-        row.edited_at = expires
-        await route.fulfill({ json: toResponse(row) })
-      }
-      signalChange()
-      return
-    }
-    return route.fulfill({ status: 404, json: { detail: 'Unexpected test request' } })
-  })
-
-  await page.goto('/')
-  await page.getByLabel('Логин', { exact: true }).fill('owner')
-  await page.getByLabel('Пароль', { exact: true }).fill('fixture-only-password')
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
-  const nav = page.getByRole('navigation', { name: 'Основная навигация' })
-  await expect(nav.getByRole('button', { name: 'Лента', exact: true })).toBeVisible()
-
-  const tab = nav.getByRole('button', { name: /^Чат(?:\s|$)/u })
-  await expect(tab, 'в нижней навигации доступен экран чата').toBeVisible({ timeout: 3500 })
-  await tab.click()
-  const log = page.getByRole('log', { name: 'История сообщений' })
-  const row = (text: string) => log.getByText(text, { exact: true })
-  return {
-    tab,
-    log,
-    row,
-    olderRequests,
-    aroundRequests,
-    failHistory: () => {
-      historyUnavailable = true
-    },
-    readRequests,
-    sendIds,
-    sockets,
-    historyRequests: () => historyRequests,
-    loseSendResponse: () => {
-      loseNextSendResponse = true
-    },
-    receive: (position: number, text: string) => messages.push(message(position, text)),
-    edit: (position: number, text: string) => {
-      messages = messages.map((row) =>
-        row.position === position ? { ...row, text, edited_at: expires } : row,
-      )
-    },
-    remove,
-    markPartnerRead: (position: number) => {
-      partnerFrontier = position
-    },
-  }
-}
+import { expect, test, type Page } from '@playwright/test'
+import { changed, chat, message, owner, setup } from './chat-fixture'
 
 test('открывает первое непрочитанное, а не конец истории', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 480 })
@@ -534,7 +291,8 @@ test('автор отменяет или подтверждает удалени
 test('у собеседника цитата обновляется и исчезает без перезагрузки и нового непрочитанного', async ({
   page,
 }) => {
-  const original = message(38, 'Исходный текст второго участника')
+  const originalText = 'Исходный текст второго участника'
+  const original = message(38, originalText)
   const replyText = 'Мой ответ на исходный текст'
   const { log, row, sockets, edit, remove, tab } = await setup(page, 40, 0, [
     original,
@@ -542,12 +300,12 @@ test('у собеседника цитата обновляется и исче�
   ])
   const reply = log.getByRole('article').filter({ hasText: replyText })
   await expect(row(replyText)).toBeVisible()
-  await expect(reply.getByText(original.text, { exact: true })).toBeVisible({ timeout: 3500 })
+  await expect(reply.getByText(originalText, { exact: true })).toBeVisible({ timeout: 3500 })
   await expect.poll(() => sockets.length).toBe(1)
   const updated = 'Исправлено вторым участником'
   edit(38, updated)
   sockets[0].send(changed)
-  await expect(row(original.text)).toHaveCount(0)
+  await expect(row(originalText)).toHaveCount(0)
   await expect(reply.getByText(updated, { exact: true })).toBeVisible()
   await expect(tab).toHaveAccessibleName('Чат')
 

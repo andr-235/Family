@@ -1,8 +1,11 @@
 import { Check, Send, X } from 'lucide-react'
 import { Button } from '../../components/Button'
 import type { useChatComposer } from '../../hooks/useChatComposer'
+import { ChatPhotoFields } from './ChatPhotoFields'
 
-export function ChatComposer({ composer }: { composer: ReturnType<typeof useChatComposer> }) {
+type Props = { token: string; composer: ReturnType<typeof useChatComposer> }
+
+export function ChatComposer({ token, composer }: Props) {
   const { text, setText, submit, pending, failed, retry, cancelRetry, editing, reply } = composer
   const SubmitIcon = editing ? Check : Send
 
@@ -45,6 +48,11 @@ export function ChatComposer({ composer }: { composer: ReturnType<typeof useChat
           </Button>
         </div>
       )}
+      <ChatPhotoFields
+        token={token}
+        media={composer.media}
+        disabled={composer.photoPickerDisabled}
+      />
       <textarea
         aria-label="Сообщение"
         placeholder="Сообщение"
@@ -58,7 +66,7 @@ export function ChatComposer({ composer }: { composer: ReturnType<typeof useChat
         type="submit"
         className="chat-send"
         aria-label={editing ? 'Сохранить' : 'Отправить'}
-        disabled={pending || failed || (!editing && composer.replyMissing) || !text.trim()}
+        disabled={!composer.canSubmit}
       >
         <SubmitIcon size={20} aria-hidden="true" />
       </Button>

@@ -2,10 +2,12 @@ import axios from 'axios'
 
 export class HttpError extends Error {
   readonly status?: number
+  readonly unavailablePhotoIds: string[]
 
-  constructor(status?: number) {
+  constructor(status?: number, unavailablePhotoIds: string[] = []) {
     super('Ошибка запроса к API')
     this.status = status
+    this.unavailablePhotoIds = unavailablePhotoIds
   }
 }
 
@@ -31,6 +33,12 @@ export const api = axios.create({
 })
 
 api.interceptors.response.use(undefined, (error: unknown) => {
-  if (axios.isAxiosError(error)) throw new HttpError(error.response?.status)
+  if (axios.isAxiosError<{ unavailable_photo_ids?: unknown }>(error)) {
+    const ids = error.response?.data?.unavailable_photo_ids
+    throw new HttpError(
+      error.response?.status,
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
+    )
+  }
   throw error
 })

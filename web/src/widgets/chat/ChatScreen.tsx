@@ -131,6 +131,7 @@ export function ChatScreen({
           <Fragment key={message.id}>
             {message.id === firstUnread && <p className="chat-divider">Новые сообщения</p>}
             <ChatMessage
+              token={token}
               message={message}
               own={message.author_id === accountId}
               read={message.id === lastRead}
@@ -153,7 +154,7 @@ export function ChatScreen({
           </Button>
         )}
       </div>
-      <ChatComposer composer={composer} />
+      <ChatComposer token={token} composer={composer} />
       <DeleteDialog
         dialog={deletion.dialog}
         title="Удалить сообщение?"

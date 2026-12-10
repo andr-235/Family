@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { devices, expect, test, type Page } from '@playwright/test'
 
 const password = 'family-browser-ci-test-password'
@@ -228,6 +229,67 @@ test('two family accounts invite, publish a photo, and permanently delete the po
         await expect(message(page, editedText)).toHaveCount(0)
         await expect(reply.getByText('Сообщение удалено', { exact: true })).toBeVisible()
       }
+    })
+
+    await test.step('Chat photo stays private until the message is sent', async () => {
+      const upload = owner.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/api/v1/photos' &&
+          response.request().method() === 'POST',
+      )
+      await owner.getByLabel('Добавить фото', { exact: true }).setInputFiles({
+        name: 'chat-synthetic.png',
+        mimeType: 'image/png',
+        buffer: png,
+      })
+      const uploaded = await upload
+      expect(uploaded.status()).toBe(201)
+      const { photo_id }: { photo_id: string } = await uploaded.json()
+      const photoPath = '/api/v1/photos/' + photo_id
+      expect((await member.request.get(photoPath, { headers: memberHeaders })).status()).toBe(404)
+
+      const text = 'Фото только в чате'
+      await owner.getByRole('textbox', { name: 'Сообщение', exact: true }).fill(text)
+      await owner.getByRole('button', { name: 'Отправить', exact: true }).click()
+      const message = member.getByRole('log').getByRole('article').filter({ hasText: text })
+      await message.getByRole('button', { name: 'Открыть фото 1 из 1', exact: true }).click()
+      const viewer = member.getByRole('dialog', { name: 'Полноэкранный просмотр фото' })
+      await expect(viewer.getByRole('img', { name: 'Фото 1 из 1' })).toHaveJSProperty(
+        'naturalWidth',
+        4,
+      )
+      await viewer.getByRole('button', { name: 'Закрыть фото', exact: true }).click()
+      expect((await member.request.get(photoPath, { headers: memberHeaders })).status()).toBe(200)
+      expect((await member.request.get(photoPath)).status()).toBe(401)
+      const publishedUploadPath = '/api/v1/photos/uploads/' + photo_id
+      expect(
+        (await owner.request.delete(publishedUploadPath, { headers: ownerHeaders })).status(),
+      ).toBe(204)
+      expect((await member.request.get(photoPath, { headers: memberHeaders })).status()).toBe(200)
+      await owner.getByRole('button', { name: 'Отправить', exact: true }).blur()
+
+      const staged = await owner.request.post('/api/v1/photos', {
+        headers: ownerHeaders,
+        multipart: { file: { name: 'discard.png', mimeType: 'image/png', buffer: png } },
+      })
+      expect(staged.status()).toBe(201)
+      const pendingId: string = (await staged.json()).photo_id
+      const pendingPath = '/api/v1/photos/uploads/' + pendingId
+      const pendingFile = '/api/v1/photos/' + pendingId
+      expect((await member.request.delete(pendingPath, { headers: memberHeaders })).status()).toBe(
+        204,
+      )
+      expect((await owner.request.get(pendingFile, { headers: ownerHeaders })).status()).toBe(200)
+      expect((await owner.request.delete(pendingPath, { headers: ownerHeaders })).status()).toBe(
+        204,
+      )
+      expect((await owner.request.get(pendingFile, { headers: ownerHeaders })).status()).toBe(404)
+      const rejected = await owner.request.post('/api/v1/chat/messages', {
+        headers: ownerHeaders,
+        data: { id: randomUUID(), attachments: [{ type: 'photo', id: pendingId }] },
+      })
+      expect(rejected.status()).toBe(404)
+      expect(await rejected.json()).toMatchObject({ unavailable_photo_ids: [pendingId] })
     })
 
     await owner.getByRole('button', { name: 'Профиль', exact: true }).click()
