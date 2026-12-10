@@ -1,11 +1,13 @@
 import { Button } from '../../components/Button'
-import type { ChatMessage as Message } from '../../api/chat'
+import { chatPhotos, type ChatMessage as Message } from '../../api/chat'
 import { useChatMessageMenu } from '../../hooks/useChatMessageMenu'
 import { ChatMessageActions, type ChatAction } from './ChatMessageActions'
+import { ChatPhotoGroup } from './ChatPhotoGroup'
 
 const clock = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' })
 
 type Props = {
+  token: string
   message: Message
   own: boolean
   read: boolean
@@ -14,9 +16,10 @@ type Props = {
   onQuote: (id: string) => void
 }
 
-export function ChatMessage({ message, own, read, disabled, onAction, onQuote }: Props) {
+export function ChatMessage({ token, message, own, read, disabled, onAction, onQuote }: Props) {
   const menu = useChatMessageMenu()
   const { reply } = message
+  const photos = chatPhotos(message)
   return (
     <article
       className={own ? 'chat-message chat-message-own' : 'chat-message'}
@@ -24,23 +27,38 @@ export function ChatMessage({ message, own, read, disabled, onAction, onQuote }:
       tabIndex={-1}
     >
       <div className="chat-message-row">
-        <div className="chat-bubble">
+        <div className="chat-bubble" data-photos={photos.length > 0 || undefined}>
           {reply?.deleted && <span className="chat-quote">Сообщение удалено</span>}
           {reply && !reply.deleted && (
             <Button variant="plain" className="chat-quote" onClick={() => onQuote(reply.id)}>
               {reply.text ?? 'Вложение'}
             </Button>
           )}
-          <span
-            className="chat-message-text"
-            {...menu.gesture}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              menu.open()
-            }}
-          >
-            {message.text ?? 'Вложение'}
-          </span>
+          {photos.length > 0 && (
+            <div
+              className="chat-message-media"
+              {...menu.gesture}
+              onContextMenu={(event) => {
+                if (event.target instanceof Element && event.target.closest('dialog')) return
+                event.preventDefault()
+                menu.open()
+              }}
+            >
+              <ChatPhotoGroup token={token} photos={photos} />
+            </div>
+          )}
+          {(message.text || photos.length === 0) && (
+            <span
+              className="chat-message-text"
+              {...menu.gesture}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                menu.open()
+              }}
+            >
+              {message.text ?? 'Вложение'}
+            </span>
+          )}
           <time dateTime={message.created_at}>{clock.format(new Date(message.created_at))}</time>
           {message.edited_at && <small className="chat-edited">Изменено</small>}
         </div>

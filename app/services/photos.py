@@ -38,7 +38,9 @@ MAX_PENDING_UPLOADS = 30
 
 
 class PhotoUploadNotFoundError(Exception):
-    pass
+    def __init__(self, unavailable_ids: tuple[UUID, ...] = ()) -> None:
+        super().__init__()
+        self.unavailable_ids = unavailable_ids
 
 
 class PhotoUploadLimitError(Exception):
@@ -117,6 +119,10 @@ class PhotosService:
             raise
         return photo
 
+    async def cancel_upload(self, owner_id: UUID, photo_id: UUID) -> None:
+        async with self.begin():
+            await self.repo.cancel_upload(owner_id, photo_id, datetime.now(UTC))
+
     async def _uploaded_original(
         self, owner_id: UUID, photo_id: UUID
     ) -> tuple[Path, str]:
@@ -132,8 +138,10 @@ class PhotosService:
         # Runs in the owning feature's transaction, together with the attachment.
         rows = await self.repo.find(owner_id, ids, datetime.now(UTC), lock=True)
         now = datetime.now(UTC)
-        if len(rows) != len(ids) or any(row.expires_at <= now for row in rows):
-            raise PhotoUploadNotFoundError
+        available = {row.id for row in rows if row.expires_at > now}
+        unavailable = tuple(photo_id for photo_id in ids if photo_id not in available)
+        if unavailable:
+            raise PhotoUploadNotFoundError(unavailable)
         for row in rows:
             await self.repo.remove(row)
         return {

@@ -53,6 +53,36 @@ class ChatContractTest(TestCase):
 
 
 class ChatApiTest(IsolatedAsyncioTestCase):
+    async def test_unavailable_photo_response_names_only_rejected_attachments(
+        self,
+    ) -> None:
+        account = Account(id=uuid4(), role="member")
+        auth = Mock(spec=AuthService)
+        auth.current_account.return_value = account
+        repo = Mock(spec=ChatRepository)
+        repo.get.return_value = None
+        photos = Mock(spec=PhotosService)
+        valid, missing = uuid4(), uuid4()
+        photos.claim_uploads.side_effect = PhotoUploadNotFoundError((missing,))
+        chat = ChatService(repo, photos, Mock(spec=VideosService), transaction)
+        overrides = {get_auth_service: lambda: auth, get_chat_service: lambda: chat}
+        with patch.dict(app.dependency_overrides, overrides):
+            status, _, body = await request(
+                app,
+                "POST",
+                "/api/v1/chat/messages",
+                bearer="session",
+                payload={
+                    "id": str(uuid4()),
+                    "attachments": [
+                        {"type": "photo", "id": str(id_)} for id_ in (valid, missing)
+                    ],
+                },
+            )
+        self.assertEqual(status, 404, body)
+        self.assertEqual(body["unavailable_photo_ids"], [str(missing)])
+        repo.add.assert_not_awaited()
+
     async def test_history_accepts_zero_as_start_cursor_only_after(self) -> None:
         account = Account(id=uuid4(), role="member")
         first = ChatMessage(

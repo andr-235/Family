@@ -8,10 +8,17 @@ export type UploadedPhoto = { photo_id: string; expires_at: string }
 export async function uploadPhoto(
   token: string,
   file: File,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   onProgress: (loaded: number, total?: number) => void,
 ) {
   return uploadMedia<UploadedPhoto>('/photos', token, file, signal, onProgress)
+}
+
+export async function cancelPhotoUpload(token: string, photoId: string) {
+  await api.delete(
+    uuidPath('/photos/uploads', photoId, 'Некорректный адрес фото'),
+    authenticated(token),
+  )
 }
 
 export async function getPhotoArchive(

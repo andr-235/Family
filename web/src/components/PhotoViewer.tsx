@@ -1,8 +1,7 @@
 import { X } from 'lucide-react'
 import type { RefObject } from 'react'
-import type { Photo } from '../../../api/posts'
-import { usePhotoSwipe } from '../../../hooks/usePhotoSwipe'
-import { Button } from '../../../components/Button'
+import { usePhotoSwipe } from '../hooks/usePhotoSwipe'
+import { Button } from './Button'
 import { ViewerImage } from './ViewerImage'
 import { photoDirections } from './photoDirections'
 import './PhotoViewer.css'
@@ -10,7 +9,7 @@ import './PhotoViewer.css'
 type Props = {
   dialog: RefObject<HTMLDialogElement | null>
   token: string
-  photos: Photo[]
+  photos: readonly { id: string; content_type: string }[]
   index: number | null
   onMove: (step: number) => void
   onClose: () => void

@@ -11,6 +11,7 @@ from app.models.chat import ChatAttachment, ChatMessage
 from app.models.photo_upload import PhotoUpload
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
+from app.repositories.media_cleanup import queue_media_cleanup
 from app.repositories.post_queries import effective_post_date, favorite_for
 
 
@@ -51,6 +52,17 @@ class PhotosRepository:
         if lock:
             query = query.with_for_update()
         return list(await self.session.scalars(query))
+
+    async def cancel_upload(
+        self, owner_id: UUID, photo_id: UUID, now: datetime
+    ) -> None:
+        rows = await self.find(owner_id, [photo_id], now, lock=True)
+        if rows:
+            photo = rows[0]
+            queue_media_cleanup(
+                self.session, {photo.storage_key: (photo.size_bytes, False)}, now
+            )
+            await self.remove(photo)
 
     async def expired(self, now: datetime) -> list[PhotoUpload]:
         return list(

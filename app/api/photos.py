@@ -45,6 +45,21 @@ async def upload_photo(
     return PhotoUploadResponse(photo_id=photo.id, expires_at=photo.expires_at)
 
 
+@router.delete(
+    "/photos/uploads/{photo_id}",
+    status_code=204,
+    response_class=Response,
+    responses={
+        204: {"description": "Неприкреплённая загрузка отменена"},
+        401: SESSION_REQUIRED,
+    },
+)
+async def cancel_photo_upload(
+    photo_id: UUID, account: CurrentAccountDep, service: PhotosServiceDep
+) -> None:
+    await service.cancel_upload(account.id, photo_id)
+
+
 @router.post(
     "/photos/zip",
     dependencies=[Depends(get_current_account)],

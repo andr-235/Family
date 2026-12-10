@@ -7,12 +7,8 @@ import { createPost, postPhotos, postVideo, updatePost, type Post } from '../api
 import { uploadVideo, type UploadedVideo } from '../api/videos'
 import { readPostDraft, savePostDraft } from '../storage/postDraft'
 
-export const photoLimit = 10
-const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
+import { validatePhotoFiles } from '../utils/photoFiles'
 
-export function isHeif(file: File) {
-  return ['image/heic', 'image/heif'].includes(file.type) || /\.(heic|heif)$/i.test(file.name)
-}
 type Preview = { file: File; url: string }
 type DraftPhoto = Preview | { id: string }
 type DraftVideo = File | { id: string } | null
@@ -139,16 +135,9 @@ export function useNewPost(
     event.currentTarget.value = ''
     if (!files.length || loadingDraft || request.current) return
 
-    if (photos.length + files.length > photoLimit) {
-      toast.error('К записи можно добавить до 10 фото.')
-      return
-    }
-    if (files.some((file) => file.size > 20_000_000)) {
-      toast.error('Размер каждого фото не должен превышать 20 МБ.')
-      return
-    }
-    if (files.some((file) => file.type && !photoTypes.includes(file.type) && !isHeif(file))) {
-      toast.error('Можно загрузить JPEG, PNG, WebP или HEIC/HEIF.')
+    const error = validatePhotoFiles(files, photos.length)
+    if (error) {
+      toast.error(error)
       return
     }
     const added = files.map((file) => {

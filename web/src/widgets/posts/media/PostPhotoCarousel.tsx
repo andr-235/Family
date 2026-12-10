@@ -3,9 +3,9 @@ import type { Photo } from '../../../api/posts'
 import { usePhotoCarousel } from '../../../hooks/usePhotoCarousel'
 import { usePhotoSwipe } from '../../../hooks/usePhotoSwipe'
 import { Button } from '../../../components/Button'
-import { PhotoViewer } from './PhotoViewer'
+import { PhotoViewer } from '../../../components/PhotoViewer'
 import { PostPhoto } from './PostPhoto'
-import { photoDirections } from './photoDirections'
+import { photoDirections } from '../../../components/photoDirections'
 import './PostPhotoCarousel.css'
 
 type Props = { photos: Photo[]; token: string; initialPhotoId?: string }
