@@ -10,6 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -b",
+    "test:e2e": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {

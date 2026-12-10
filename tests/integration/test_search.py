@@ -1,6 +1,4 @@
-import os
 from datetime import UTC, date, datetime, timedelta, timezone
-from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -14,14 +12,11 @@ from app.models.album import Album, AlbumMembership
 from app.models.post import Post
 from app.repositories.posts import PostsRepository
 from app.services.posts import PostsService
+from tests.integration import DatabaseTestCase, requires_integration_database
 
 
-@skipUnless(
-    os.environ.get("GITHUB_ACTIONS") == "true"
-    and os.environ.get("POSTGRES_DB") == "family_ci",
-    "Requires disposable GitHub Actions PostgreSQL",
-)
-class SearchIntegrationTest(IsolatedAsyncioTestCase):
+@requires_integration_database
+class SearchIntegrationTest(DatabaseTestCase):
     async def test_cyrillic_literals_dates_album_visibility_and_pages(self) -> None:
         async with open_db_engine() as engine, engine.connect() as connection:
             transaction = await connection.begin()

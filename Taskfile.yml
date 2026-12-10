@@ -21,6 +21,40 @@ tasks:
     cmds:
       - uv run --locked alembic upgrade head
 
+  test:
+    desc: Быстрые unit-тесты без базы данных
+    cmds:
+      - uv run --locked python -m unittest discover -s tests/unit -v
+
+  test:coverage:
+    desc: Покрытие unit-тестов с учётом ветвей
+    cmds:
+      - uv run --locked coverage run --branch --source=app -m unittest discover -s tests/unit
+      - uv run --locked coverage report
+
+  test:integration:
+    desc: Сервисы и репозитории на отдельной PostgreSQL family_test
+    dotenv: ['.env']
+    env:
+      POSTGRES_DB: family_test
+      FAMILY_INTEGRATION_DB: "1"
+    cmds:
+      - uv run --locked python -m unittest -v tests.integration.test_invitations tests.integration.test_posts tests.integration.test_storage tests.integration.test_search
+
+  test:http:
+    desc: HTTP-сценарий на пустой базе family_http_test (нужны Redis и настройки AUTH_/INVITATION_)
+    dotenv: ['.env']
+    env:
+      POSTGRES_DB: family_http_test
+      FAMILY_HTTP_INTEGRATION_DB: "1"
+    cmds:
+      - uv run --locked python -m unittest -v tests.integration.test_http_flow
+
+  mutants:
+    desc: Мутационная проверка сервисов unit-тестами (выжившие мутанты = дыры в тестах)
+    cmds:
+      - uv run --locked mutmut run {{.CLI_ARGS}}
+
   api:run:
     desc: Запустить FastAPI локально с автообновлением
     dotenv: ['.env']

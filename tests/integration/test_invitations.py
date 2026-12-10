@@ -1,17 +1,18 @@
 import asyncio
-import os
 from datetime import UTC, datetime, timedelta
-from unittest import IsolatedAsyncioTestCase, skipUnless
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cli import create_owner
 from app.core.db import create_session_factory, open_db_engine
 from app.core.utils.passwords import verify_password
 from app.core.utils.tokens import hash_token
+from app.models.account import Account
 from app.models.invitation import Invitation
+from app.models.session import LoginSession
 from app.repositories.accounts import AccountsRepository
 from app.repositories.invitations import InvitationsRepository
 from app.repositories.sessions import SessionsRepository
@@ -25,6 +26,39 @@ from app.services.errors import (
     WrongCurrentPasswordError,
 )
 from app.services.invitations import InvitationsService
+from tests.integration import DatabaseTestCase, requires_integration_database
+
+TEST_LOGINS = ("owner", "another-owner", "candidate", "first", "second", "third")
+
+
+async def _account_ids(session: AsyncSession) -> set[UUID]:
+    return set(
+        (
+            await session.scalars(
+                select(Account.id).where(Account.login.in_(TEST_LOGINS))
+            )
+        ).all()
+    )
+
+
+async def _test_account_ids() -> set[UUID]:
+    async with open_db_engine() as engine:
+        async with AsyncSession(engine) as session:
+            return await _account_ids(session)
+
+
+async def _remove_accounts(account_ids: set[UUID]) -> None:
+    if not account_ids:
+        return
+    async with open_db_engine() as engine:
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(
+                delete(Invitation).where(Invitation.created_by.in_(account_ids))
+            )
+            await session.execute(
+                delete(LoginSession).where(LoginSession.account_id.in_(account_ids))
+            )
+            await session.execute(delete(Account).where(Account.id.in_(account_ids)))
 
 
 def invitations_service(session: AsyncSession) -> InvitationsService:
@@ -36,12 +70,16 @@ def invitations_service(session: AsyncSession) -> InvitationsService:
     )
 
 
-@skipUnless(
-    os.environ.get("GITHUB_ACTIONS") == "true"
-    and os.environ.get("POSTGRES_DB") == "family_ci",
-    "Requires the disposable PostgreSQL service in GitHub Actions",
-)
-class InvitationsIntegrationTest(IsolatedAsyncioTestCase):
+@requires_integration_database
+class InvitationsIntegrationTest(DatabaseTestCase):
+    async def asyncSetUp(self) -> None:
+        # Delete only the accounts this run creates, never the ones already there.
+        self._existing_accounts = await _test_account_ids()
+        self.addAsyncCleanup(self._remove_created_accounts)
+
+    async def _remove_created_accounts(self) -> None:
+        await _remove_accounts(await _test_account_ids() - self._existing_accounts)
+
     async def test_conflict_keeps_invite_and_only_one_accept_wins(self) -> None:
         password = "disposable-ci-test-password"
         owner = await create_owner("owner", password)

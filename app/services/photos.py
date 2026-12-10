@@ -145,7 +145,9 @@ class PhotosService:
         self, owner_id: UUID, ids: list[UUID], existing: list[PostPhoto]
     ) -> tuple[list[PostPhoto], list[PostPhoto]]:
         if len(set(ids)) != len(ids):
-            raise InvalidPostError("Фотографии не должны повторяться.")
+            raise InvalidPostError(
+                "Фотографии не должны повторяться."  # pragma: no mutate
+            )
         old = {photo.id: photo for photo in existing}
         pending = [photo_id for photo_id in ids if photo_id not in old]
         files = await self._claim(owner_id, pending) if pending else {}
@@ -208,7 +210,9 @@ class PhotosService:
                 rows = [by_id[photo_id] for photo_id in photo_ids]
                 byte_limit = MAX_SELECTION_BYTES
             else:
-                raise ValueError("Photo ZIP source is required")
+                raise ValueError(
+                    "Photo ZIP source is required"  # pragma: no mutate
+                )
             photos = [
                 (
                     self.storage.path(photo.storage_key),

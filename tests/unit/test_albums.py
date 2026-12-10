@@ -90,8 +90,10 @@ class AlbumsTest(IsolatedAsyncioTestCase):
             )
             for text in ("visible", "extra")
         ]
-        repo.exists.return_value = True
-        repo.list_posts.return_value = [first, extra]
+        repo.exists.side_effect = lambda value: value == album_id
+        repo.list_posts.side_effect = lambda value, limit, offset: (
+            [first, extra] if value == album_id else []
+        )
         posts.unread_comments.return_value = {first.id: comment_id}
         posts.favorite_ids.return_value = {first.id}
         service = AlbumsService(repo, transaction, posts)
@@ -114,7 +116,7 @@ class AlbumsTest(IsolatedAsyncioTestCase):
         posts.favorite_ids.assert_awaited_once_with([first.id], reader_id)
         self.assertIs(page["items"][0]["is_favorite"], True)
 
-        repo.exists.return_value = False
+        repo.exists.side_effect = lambda value: False
         self.assertEqual((await request(app, "GET", path, bearer="session"))[0], 404)
         self.assertEqual(repo.list_posts.await_count, 1)
         self.assertEqual(posts.unread_comments.await_count, 1)
@@ -224,12 +226,12 @@ class AlbumsTest(IsolatedAsyncioTestCase):
     async def test_manage_shared_album(self) -> None:
         album = SimpleNamespace(id=uuid4(), name="Before")
         repo = Mock(spec_set=AlbumsRepository)
-        repo.lock.return_value = album
+        repo.lock.side_effect = lambda value: album if value == album.id else None
         service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
         self.assertEqual((await service.update(album.id, name="After")).name, "After")
         await service.delete(album.id)
         repo.remove.assert_awaited_once_with(album)
-        repo.lock.return_value = None
+        repo.lock.side_effect = lambda value: None
         with self.assertRaises(AlbumNotFoundError):
             await service.update(album.id, name="Not here")
         with self.assertRaises(AlbumNotFoundError):
@@ -241,10 +243,10 @@ class AlbumsTest(IsolatedAsyncioTestCase):
         album_id, photo_id = uuid4(), uuid4()
         album = SimpleNamespace(name="Before", cover_photo_id=None)
         repo = Mock(spec_set=AlbumsRepository)
-        repo.lock.return_value = album
+        repo.lock.side_effect = lambda value: album if value == album_id else None
         service = AlbumsService(repo, transaction, Mock(spec_set=PostsRepository))
 
-        repo.lock_cover_photo.return_value = False
+        repo.lock_cover_photo.side_effect = lambda target_album, target_photo: False
         with self.assertRaises(AlbumCoverUnavailableError):
             await service.update(
                 album_id, name="After", cover_photo_id=photo_id, update_cover=True
@@ -252,7 +254,13 @@ class AlbumsTest(IsolatedAsyncioTestCase):
         repo.lock.assert_not_awaited()
         self.assertEqual((album.name, album.cover_photo_id), ("Before", None))
 
-        repo.lock_cover_photo.return_value = True
+        repo.lock_cover_photo.side_effect = lambda target_album, target_photo: (
+            (
+                target_album,
+                target_photo,
+            )
+            == (album_id, photo_id)
+        )
         await service.update(
             album_id, name="After", cover_photo_id=photo_id, update_cover=True
         )

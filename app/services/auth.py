@@ -40,7 +40,8 @@ class AuthService:
         limiter: LoginLimiter | None = None,
     ) -> None:
         if session_ttl <= timedelta(0):
-            raise ValueError("Session TTL must be positive")
+            # The message is diagnostic only: callers validate their own input.
+            raise ValueError("Session TTL must be positive")  # pragma: no mutate
 
         self._accounts = accounts
         self._sessions = sessions
@@ -86,7 +87,7 @@ class AuthService:
                 account.id, hash_token(token), created_at, expires_at
             )
 
-        logger.info("Session created | account_id={}", account.id)
+        logger.info("Session created | account_id={}", account.id)  # pragma: no mutate
         return token, expires_at
 
     async def current_account(self, token: str) -> Account | None:
