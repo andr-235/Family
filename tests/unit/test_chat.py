@@ -53,6 +53,43 @@ class ChatContractTest(TestCase):
 
 
 class ChatApiTest(IsolatedAsyncioTestCase):
+    async def test_history_accepts_zero_as_start_cursor_only_after(self) -> None:
+        account = Account(id=uuid4(), role="member")
+        first = ChatMessage(
+            id=uuid4(),
+            author_id=account.id,
+            position=1,
+            text="Первое сообщение",
+            created_at=datetime.now(UTC),
+            reply=None,
+            attachments=[],
+        )
+        auth = Mock(spec=AuthService)
+        auth.current_account.return_value = account
+        repo = Mock(spec=ChatRepository)
+        repo.list_visible.return_value = [first]
+        repo.has_relative.return_value = False
+        chat = ChatService(
+            repo, Mock(spec=PhotosService), Mock(spec=VideosService), transaction
+        )
+        path = "/api/v1/chat/messages"
+        overrides = {get_auth_service: lambda: auth, get_chat_service: lambda: chat}
+        with patch.dict(app.dependency_overrides, overrides):
+            for query in ("before=0", "after=-1", "before=2&after=0"):
+                with self.subTest(query=query):
+                    status, _, _ = await request(
+                        app, "GET", f"{path}?{query}", bearer="session"
+                    )
+                    self.assertEqual(status, 422)
+            repo.list_visible.assert_not_awaited()
+
+            status, _, body = await request(
+                app, "GET", f"{path}?after=0&limit=1", bearer="session"
+            )
+            self.assertEqual(status, 200, body)
+            self.assertEqual([item["id"] for item in body["items"]], [str(first.id)])
+        repo.list_visible.assert_awaited_once_with(1, before=None, after=0)
+
     async def test_private_post_uses_account_and_reports_idempotent_response(
         self,
     ) -> None:

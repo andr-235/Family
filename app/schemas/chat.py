@@ -75,7 +75,7 @@ class ChatHistoryQuery(BaseModel):
 
     limit: int = Field(default=30, ge=1, le=100)
     before: ChatPosition | None = None
-    after: ChatPosition | None = None
+    after: Annotated[int, Field(ge=0, le=2**63 - 1)] | None = None
 
     @model_validator(mode="after")
     def one_direction(self) -> Self:
