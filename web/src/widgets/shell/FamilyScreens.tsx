@@ -1,4 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { Button } from '../../components/Button'
+import { useChatConnection } from '../../hooks/useChatConnection'
+import { useChatComposer } from '../../hooks/useChatComposer'
+import { ChatScreen } from '../chat/ChatScreen'
 import type { Post } from '../../api/posts'
 import type { Account } from '../../api/auth'
 import { HouseholdProfiles } from './HouseholdProfiles'
@@ -47,6 +52,8 @@ export function FamilyScreens({ token, account, busy, linkedPostId, onLogout }: 
   const keepFeed =
     name === 'feed' || name === 'edit' || (name === 'albums' && Boolean(screen.albumId))
   const queryClient = useQueryClient()
+  const chat = useChatConnection(token)
+  const chatComposer = useChatComposer(token)
 
   function saveEdit(post?: Post) {
     if (post) updateFeedPost(queryClient, post)
@@ -76,6 +83,17 @@ export function FamilyScreens({ token, account, busy, linkedPostId, onLogout }: 
         )}
         {name !== 'feed' && (
           <div key={name} className="family-screen">
+            {name === 'chat' && (
+              <ChatScreen
+                token={token}
+                accountId={account.id}
+                state={chat.data}
+                stateUpdatedAt={chat.dataUpdatedAt}
+                composer={chatComposer}
+                stateError={chat.isError}
+                retryState={() => void chat.refetch()}
+              />
+            )}
             {screen.name === 'linked-post' && (
               <PostDetailScreen
                 key={screen.postId}
@@ -139,8 +157,17 @@ export function FamilyScreens({ token, account, busy, linkedPostId, onLogout }: 
             )}
           </div>
         )}
-        {(name === 'feed' || name === 'profile') && (
-          <BottomNav screen={name} onNavigate={navigate} />
+        {name === 'feed' && (
+          <Button
+            className="family-new-post button-outline-pulse"
+            aria-label="Новая запись"
+            onClick={openNewPost}
+          >
+            <Plus size={23} aria-hidden="true" />
+          </Button>
+        )}
+        {(name === 'feed' || name === 'profile' || name === 'chat') && (
+          <BottomNav screen={name} unread={chat.data?.unread_count ?? 0} onNavigate={navigate} />
         )}
       </div>
     </HouseholdProfiles>

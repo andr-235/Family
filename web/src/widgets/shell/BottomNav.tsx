@@ -1,33 +1,39 @@
-import { House, Plus, UserRound } from 'lucide-react'
+import { House, MessageCircle, UserRound } from 'lucide-react'
 import { Button } from '../../components/Button'
 import type { FamilyScreen } from '../../hooks/useFamilyScreen'
 import './BottomNav.css'
 
 const items = [
   { screen: 'feed', label: 'Лента', Icon: House },
-  { screen: 'new', label: 'Новая запись', Icon: Plus },
+  { screen: 'chat', label: 'Чат', Icon: MessageCircle },
   { screen: 'profile', label: 'Профиль', Icon: UserRound },
 ] as const
 
-type Props = { screen: FamilyScreen; onNavigate: (screen: FamilyScreen) => void }
+type Props = { screen: FamilyScreen; unread: number; onNavigate: (screen: FamilyScreen) => void }
 
-export function BottomNav({ screen, onNavigate }: Props) {
+export function BottomNav({ screen, unread, onNavigate }: Props) {
   return (
     <nav className="bottom-nav" aria-label="Основная навигация">
-      {items.map(({ screen: target, label, Icon }) => (
-        <Button
-          key={target}
-          variant={target === 'new' ? 'gradient' : 'plain'}
-          className={
-            target === 'new' ? 'bottom-nav-button button-outline-pulse' : 'bottom-nav-button'
-          }
-          aria-label={label}
-          aria-current={target === screen ? 'page' : undefined}
-          onClick={() => onNavigate(target)}
-        >
-          <Icon aria-hidden="true" size={23} />
-        </Button>
-      ))}
+      {items.map(({ screen: target, label, Icon }) => {
+        const name = target === 'chat' && unread ? `Чат ${unread} непрочитанных` : label
+        return (
+          <Button
+            key={target}
+            variant="plain"
+            className="bottom-nav-button"
+            aria-label={name}
+            aria-current={target === screen ? 'page' : undefined}
+            onClick={() => onNavigate(target)}
+          >
+            <Icon aria-hidden="true" size={23} />
+            {target === 'chat' && unread > 0 && (
+              <span className="chat-unread-badge" aria-hidden="true">
+                {unread}
+              </span>
+            )}
+          </Button>
+        )
+      })}
     </nav>
   )
 }
