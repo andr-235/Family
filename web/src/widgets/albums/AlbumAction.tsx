@@ -1,3 +1,4 @@
+import '../../components/DeleteDialog.css'
 import { useEffect, useRef, useState } from 'react'
 import type { Album } from '../../api/albums'
 import { Button } from '../../components/Button'
@@ -33,7 +34,7 @@ export function AlbumAction({
   return (
     <dialog
       ref={dialog}
-      className="post-delete-dialog album-dialog album-action"
+      className="delete-dialog album-dialog album-action"
       aria-label={title}
       onClose={onClose}
       onCancel={(event) => {
@@ -63,7 +64,7 @@ export function AlbumAction({
         )}
         <Button
           variant="plain"
-          className="post-delete-cancel"
+          className="delete-cancel"
           disabled={saving}
           onClick={() => dialog.current?.close()}
           autoFocus={deleting}
@@ -73,7 +74,7 @@ export function AlbumAction({
         <Button
           variant="plain"
           type="submit"
-          className={deleting ? 'post-delete-confirm' : 'album-dialog-save'}
+          className={deleting ? 'delete-confirm' : 'album-dialog-save'}
           disabled={blocked}
         >
           {saving ? 'Сохраняем…' : deleting ? 'Удалить альбом' : 'Сохранить'}

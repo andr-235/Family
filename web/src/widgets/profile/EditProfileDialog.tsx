@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Button } from '../../components/Button'
 import { useEditProfile } from '../../hooks/useEditProfile'
+import '../../components/DeleteDialog.css'
 import './EditProfile.css'
 
 type Props = {
@@ -49,7 +50,7 @@ export function EditProfileDialog({
   return (
     <dialog
       ref={panel}
-      className="post-delete-dialog profile-editor"
+      className="delete-dialog profile-editor"
       aria-label="Редактировать профиль"
       onClose={onClose}
       onCancel={(event) => {
@@ -105,7 +106,7 @@ export function EditProfileDialog({
       {error && <p role="alert">{error}</p>}
       <Button
         variant="plain"
-        className="post-delete-cancel"
+        className="delete-cancel"
         disabled={busy}
         onClick={() => panel.current?.close()}
       >
