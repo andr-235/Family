@@ -2,8 +2,9 @@ import { ChevronLeft, ChevronRight, ImagePlus, X } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import * as m from 'motion/react-m'
 import { Button } from '../../../components/Button'
-import { isHeif, photoLimit, type useNewPost } from '../../../hooks/useNewPost'
-import { StoredPhotoPreview } from './StoredPhotoPreview'
+import type { useNewPost } from '../../../hooks/useNewPost'
+import { isHeif, photoAccept, photoLimit } from '../../../utils/photoFiles'
+import { StoredPhotoPreview } from '../../../components/StoredPhotoPreview'
 
 type Props = {
   token: string
@@ -80,7 +81,7 @@ export function PostPhotoFields({ token, editing, composer }: Props) {
         <input
           className="sr-only"
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heif,image/heic,.heif,.heic"
+          accept={photoAccept}
           multiple
           disabled={pickerDisabled}
           onChange={addPhotos}

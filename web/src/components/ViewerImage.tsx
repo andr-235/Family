@@ -1,8 +1,8 @@
 import { Download } from 'lucide-react'
-import { getPhoto } from '../../../api/photos'
-import { useFileDownload } from '../../../hooks/useFileDownload'
-import { usePhoto } from '../../../hooks/usePhoto'
-import { Button } from '../../../components/Button'
+import { getPhoto } from '../api/photos'
+import { useFileDownload } from '../hooks/useFileDownload'
+import { usePhoto } from '../hooks/usePhoto'
+import { Button } from './Button'
 
 type ImageProps = { token: string; photoId: string; alt: string; heif: boolean }
 
