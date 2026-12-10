@@ -16,22 +16,50 @@ function message(position: number, text = `Сообщение ${position}`, auth
     text,
     created_at: '2026-12-09T09:00:00Z',
     edited_at: null as string | null,
-    reply_to_id: null,
-    reply: null,
+    reply_to_id: null as string | null,
     attachments: [],
   }
 }
 
-async function setup(page: Page, readPosition = 40, readFailures = 0) {
+async function setup(
+  page: Page,
+  readPosition = 40,
+  readFailures = 0,
+  overrides: ReturnType<typeof message>[] = [],
+) {
   let messages = Array.from({ length: 40 }, (_, index) => message(index + 1))
+    .filter(({ position }) => !overrides.some((row) => row.position === position))
+    .concat(overrides)
+    .sort((a, b) => a.position - b.position)
+  const deletedAuthors = new Map<string, string>()
   let frontier = readPosition
   let partnerFrontier = 0
   let loseNextSendResponse = false
   let historyRequests = 0
+  let historyUnavailable = false
+  const aroundRequests: string[] = []
   const olderRequests: number[] = []
   const readRequests: number[] = []
   const sendIds: string[] = []
   const sockets: WebSocketRoute[] = []
+  const remove = (position: number) => {
+    const target = messages.find((row) => row.position === position)
+    if (!target) return
+    deletedAuthors.set(target.id, target.author_id)
+    messages = messages.filter((row) => row.position !== position)
+  }
+  const toResponse = (row: ReturnType<typeof message>) => {
+    const id = row.reply_to_id
+    const target = messages.find((item) => item.id === id)
+    const author = id ? deletedAuthors.get(id) : undefined
+    const reply = target
+      ? { id: target.id, author_id: target.author_id, text: target.text, deleted: false }
+      : author
+        ? { id, author_id: author, text: null, deleted: true }
+        : null
+    return { ...row, reply }
+  }
+  const signalChange = () => sockets.forEach((socket) => socket.send(changed))
   const state = () => {
     const unread = messages.filter((row) => row.author_id === partner && row.position > frontier)
     return {
@@ -90,12 +118,20 @@ async function setup(page: Page, readPosition = 40, readFailures = 0) {
     }
     if (pathname === chat + '/messages' && method === 'GET') {
       historyRequests += 1
+      if (historyUnavailable) return route.fulfill({ status: 503 })
       const limit = Number(searchParams.get('limit') ?? 30)
       const before = searchParams.get('before')
       const after = searchParams.get('after')
       const anchor = messages.findIndex((row) => row.id === state().first_unread_id)
+      const around = searchParams.get('around')
       let items
-      if (before !== null) {
+      if (around !== null) {
+        aroundRequests.push(around)
+        const target = messages.findIndex((row) => row.id === around)
+        if (target < 0) return route.fulfill({ status: 404 })
+        const start = Math.max(0, target - Math.floor(limit / 2))
+        items = messages.slice(start, start + limit)
+      } else if (before !== null) {
         olderRequests.push(Number(before))
         items = messages.filter((row) => row.position < Number(before)).slice(-limit)
       } else if (after !== null) {
@@ -111,7 +147,7 @@ async function setup(page: Page, readPosition = 40, readFailures = 0) {
       const last = items.at(-1)?.position
       return route.fulfill({
         json: {
-          items,
+          items: items.map(toResponse),
           older_cursor:
             first !== undefined && messages.some((row) => row.position < first) ? first : null,
           newer_cursor:
@@ -120,18 +156,49 @@ async function setup(page: Page, readPosition = 40, readFailures = 0) {
       })
     }
     if (pathname === chat + '/messages' && method === 'POST') {
-      const { id, text } = request.postDataJSON() as { id: string; text: string }
+      const {
+        id,
+        text,
+        reply_to_id = null,
+      } = request.postDataJSON() as {
+        id: string
+        text: string
+        reply_to_id?: string | null
+      }
       expect(id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
       sendIds.push(id)
       const existing = messages.find((row) => row.id === id)
-      if (existing) return route.fulfill({ status: 200, json: existing })
-      const saved = { ...message((messages.at(-1)?.position ?? 0) + 1, text, owner), id }
+      if (existing) return route.fulfill({ status: 200, json: toResponse(existing) })
+      if (reply_to_id && !messages.some((row) => row.id === reply_to_id)) {
+        return route.fulfill({ status: 404 })
+      }
+      const saved = {
+        ...message((messages.at(-1)?.position ?? 0) + 1, text, owner),
+        id,
+        reply_to_id,
+      }
       messages.push(saved)
       if (loseNextSendResponse) {
         loseNextSendResponse = false
         return route.abort('connectionreset')
       }
-      return route.fulfill({ status: 201, json: saved })
+      return route.fulfill({ status: 201, json: toResponse(saved) })
+    }
+    const messagePath = chat + '/messages/'
+    if (pathname.startsWith(messagePath) && (method === 'PATCH' || method === 'DELETE')) {
+      const row = messages.find(({ id }) => id === pathname.slice(messagePath.length))
+      if (!row) return route.fulfill({ status: 404 })
+      if (row.author_id !== owner) return route.fulfill({ status: 403 })
+      if (method === 'DELETE') {
+        remove(row.position)
+        await route.fulfill({ status: 204 })
+      } else {
+        row.text = request.postDataJSON().text
+        row.edited_at = expires
+        await route.fulfill({ json: toResponse(row) })
+      }
+      signalChange()
+      return
     }
     return route.fulfill({ status: 404, json: { detail: 'Unexpected test request' } })
   })
@@ -153,6 +220,10 @@ async function setup(page: Page, readPosition = 40, readFailures = 0) {
     log,
     row,
     olderRequests,
+    aroundRequests,
+    failHistory: () => {
+      historyUnavailable = true
+    },
     readRequests,
     sendIds,
     sockets,
@@ -166,9 +237,7 @@ async function setup(page: Page, readPosition = 40, readFailures = 0) {
         row.position === position ? { ...row, text, edited_at: expires } : row,
       )
     },
-    remove: (position: number) => {
-      messages = messages.filter((row) => row.position !== position)
-    },
+    remove,
     markPartnerRead: (position: number) => {
       partnerFrontier = position
     },
@@ -337,4 +406,259 @@ test('после переподключения повторяет неподт�
   await expect.poll(() => sockets.length).toBeGreaterThan(1)
   await expect.poll(() => readRequests).toEqual([40, 40, 40])
   await expect(tab.getByText('1', { exact: true })).toHaveCount(0)
+})
+
+function messageActions(page: Page, text: string, excluding?: string) {
+  return page
+    .getByRole('log')
+    .getByRole('article')
+    .filter({ has: page.getByText(text, { exact: true }), hasNotText: excluding })
+    .getByRole('button', { name: 'Действия с сообщением', exact: true })
+}
+
+test('отвечает на чужое сообщение, не предлагая его изменить или удалить', async ({ page }) => {
+  const { log } = await setup(page)
+  const original = 'Сообщение 40'
+  await expect(log.getByText(original, { exact: true })).toBeVisible()
+  await messageActions(page, original).click({ timeout: 3500 })
+  await expect(page.getByRole('button', { name: 'Изменить', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Ответить', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Отменить ответ', exact: true })).toBeVisible()
+  await page
+    .getByRole('textbox', { name: 'Сообщение', exact: true })
+    .fill('Ответ второму участнику')
+  const sent = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === chat + '/messages' &&
+      response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Отправить', exact: true }).click()
+  const response = await sent
+  expect(response.status()).toBe(201)
+  expect(response.request().postDataJSON()).toMatchObject({
+    text: 'Ответ второму участнику',
+    reply_to_id: message(40).id,
+  })
+  const reply = log.getByRole('article').filter({ hasText: 'Ответ второму участнику' })
+  await expect(reply.getByRole('button', { name: /Сообщение 40/u })).toBeVisible()
+})
+
+test('нажатие на цитату подгружает и показывает старый оригинал', async ({ page }) => {
+  const replyText = 'Ответ из конца истории'
+  const { log, row, olderRequests, aroundRequests } = await setup(page, 40, 0, [
+    { ...message(41, replyText, owner), reply_to_id: message(1).id },
+  ])
+  await expect(row(replyText)).toBeInViewport()
+  const original = log.getByRole('article').filter({
+    has: page.getByText('Сообщение 1', { exact: true }),
+    hasNotText: replyText,
+  })
+  await expect(original).toHaveCount(0)
+  await log
+    .getByRole('article')
+    .filter({ hasText: replyText })
+    .getByRole('button', { name: /Сообщение 1\b/u })
+    .click({ timeout: 3500 })
+  await expect(original).toBeInViewport()
+  expect(aroundRequests).toEqual([message(1).id])
+  expect(olderRequests).toEqual([])
+})
+
+test('автор меняет давнее сообщение на месте, не теряя отметку «Прочитано»', async ({ page }) => {
+  const original = 'Мой старый текст'
+  const ownMessage = { ...message(38, original, owner), created_at: '2020-01-01T00:00:00Z' }
+  const { log, row, sockets, markPartnerRead } = await setup(page, 40, 0, [ownMessage])
+  await expect.poll(() => sockets.length).toBe(1)
+  markPartnerRead(38)
+  sockets[0].send(changed)
+  await expect(log.getByText('Прочитано', { exact: true })).toBeVisible()
+  await messageActions(page, original).click({ timeout: 3500 })
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click()
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true })
+  await expect(input).toHaveValue(original)
+  await input.fill('Мой новый текст')
+  const saved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === chat + '/messages/' + ownMessage.id &&
+      response.request().method() === 'PATCH',
+  )
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  expect((await saved).status()).toBe(200)
+  await expect(row(original)).toHaveCount(0)
+  await expect(row('Мой новый текст')).toHaveCount(1)
+  const edited = log.getByRole('article').filter({ hasText: 'Мой новый текст' })
+  await expect(edited.getByText('Изменено', { exact: true })).toBeVisible()
+  await expect(edited.getByText('Прочитано', { exact: true })).toBeVisible()
+  const texts = await log.getByRole('article').allTextContents()
+  expect(texts.findIndex((text) => text.includes('Мой новый текст'))).toBeLessThan(
+    texts.findIndex((text) => text.includes('Сообщение 39')),
+  )
+})
+
+test('автор отменяет или подтверждает удаление, ответ остаётся вместо оригинала', async ({
+  page,
+}) => {
+  const original = 'Текст, который нужно удалить'
+  const ownMessage = { ...message(38, original, owner), created_at: '2020-01-01T00:00:00Z' }
+  const replyText = 'Этот ответ остаётся'
+  const { log, row } = await setup(page, 40, 0, [
+    ownMessage,
+    { ...message(40, replyText), reply_to_id: ownMessage.id },
+  ])
+  await expect(row(replyText)).toBeVisible()
+  const beginDelete = async () => {
+    await messageActions(page, original, replyText).click({ timeout: 3500 })
+    await page.getByRole('button', { name: 'Удалить', exact: true }).click()
+  }
+  const confirm = page.getByRole('dialog', { name: 'Удалить сообщение?' })
+  await beginDelete()
+  await confirm.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(log.getByRole('article').filter({ hasText: original })).not.toHaveCount(0)
+  await beginDelete()
+  const deleted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === chat + '/messages/' + ownMessage.id &&
+      response.request().method() === 'DELETE',
+  )
+  await confirm.getByRole('button', { name: 'Удалить', exact: true }).click()
+  expect((await deleted).status()).toBe(204)
+  await expect(row(original)).toHaveCount(0)
+  const reply = log.getByRole('article').filter({ hasText: replyText })
+  await expect(reply.getByText('Сообщение удалено', { exact: true })).toBeVisible()
+  await expect(reply.getByRole('button', { name: 'Сообщение удалено', exact: true })).toHaveCount(0)
+  await expect(log.getByText('Сообщение удалено', { exact: true })).toHaveCount(1)
+})
+
+test('у собеседника цитата обновляется и исчезает без перезагрузки и нового непрочитанного', async ({
+  page,
+}) => {
+  const original = message(38, 'Исходный текст второго участника')
+  const replyText = 'Мой ответ на исходный текст'
+  const { log, row, sockets, edit, remove, tab } = await setup(page, 40, 0, [
+    original,
+    { ...message(41, replyText, owner), reply_to_id: original.id },
+  ])
+  const reply = log.getByRole('article').filter({ hasText: replyText })
+  await expect(row(replyText)).toBeVisible()
+  await expect(reply.getByText(original.text, { exact: true })).toBeVisible({ timeout: 3500 })
+  await expect.poll(() => sockets.length).toBe(1)
+  const updated = 'Исправлено вторым участником'
+  edit(38, updated)
+  sockets[0].send(changed)
+  await expect(row(original.text)).toHaveCount(0)
+  await expect(reply.getByText(updated, { exact: true })).toBeVisible()
+  await expect(tab).toHaveAccessibleName('Чат')
+
+  remove(38)
+  sockets[0].send(changed)
+  await expect(row(updated)).toHaveCount(0)
+  await expect(reply.getByText('Сообщение удалено', { exact: true })).toBeVisible()
+  await expect(log.getByText('Сообщение удалено', { exact: true })).toHaveCount(1)
+  await expect(tab).toHaveAccessibleName('Чат')
+})
+
+test('долгое нажатие на телефоне открывает действия сообщения', async ({ page }) => {
+  const { row } = await setup(page)
+  const text = row('Сообщение 40')
+  await expect(text).toBeInViewport()
+  const touch = { pointerType: 'touch', isPrimary: true, clientX: 35, clientY: 40 }
+  await text.dispatchEvent('pointerdown', touch)
+  await expect(page.getByRole('button', { name: 'Ответить', exact: true })).toBeVisible()
+  await text.dispatchEvent('pointerup', touch)
+})
+
+test('черновик обновляет исходную цитату и сохраняет текст при её удалении', async ({ page }) => {
+  const { row, sockets, edit, remove } = await setup(page)
+  const original = 'Сообщение 40'
+  await expect(row(original)).toBeVisible()
+  await messageActions(page, original).click()
+  await page.getByRole('button', { name: 'Ответить', exact: true }).click()
+  const form = page.getByRole('textbox', { name: 'Сообщение', exact: true })
+  await form.fill('Сохранить этот ответ')
+  await expect.poll(() => sockets.length).toBe(1)
+  edit(40, 'Новая цитата в черновике')
+  sockets[0].send(changed)
+  const composer = page.locator('form.chat-composer')
+  await expect(composer.getByText('Новая цитата в черновике', { exact: true })).toBeVisible()
+  remove(40)
+  sockets[0].send(changed)
+  await expect(composer.getByText('Сообщение удалено', { exact: true })).toBeVisible()
+  await expect(composer.getByText('Новая цитата в черновике', { exact: true })).toHaveCount(0)
+  await expect(form).toHaveValue('Сохранить этот ответ')
+  const submit = page.getByRole('button', { name: 'Отправить', exact: true })
+  await expect(submit).toBeDisabled()
+  await page.getByRole('button', { name: 'Отменить ответ', exact: true }).click()
+  await expect(submit).toBeEnabled()
+  await submit.click()
+  await expect(row('Сохранить этот ответ')).toBeVisible()
+})
+
+for (const action of ['Изменить', 'Удалить'] as const) {
+  test(`подтверждённое действие «${action}» видно даже когда история недоступна`, async ({
+    page,
+  }) => {
+    const original = 'Моё сообщение перед ошибкой истории'
+    const { row, failHistory, sockets } = await setup(page, 40, 0, [message(40, original, owner)])
+    await expect(row(original)).toBeVisible()
+    await expect.poll(() => sockets.length).toBe(1)
+    await messageActions(page, original).click()
+    await page.getByRole('button', { name: action, exact: true }).click()
+    failHistory()
+    if (action === 'Изменить') {
+      await page.getByRole('textbox', { name: 'Сообщение', exact: true }).fill('Сохранённая правка')
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(row('Сохранённая правка')).toBeVisible()
+    } else {
+      await page
+        .getByRole('dialog', { name: 'Удалить сообщение?' })
+        .getByRole('button', { name: 'Удалить', exact: true })
+        .click()
+    }
+    await expect(row(original)).toHaveCount(0)
+  })
+}
+
+test('подтверждённое удаление не ждёт анимацию закрытия', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLDialogElement.prototype.getAnimations = () =>
+      [{ finished: new Promise(() => {}) }] as Animation[]
+  })
+  const original = 'Удалить, не дожидаясь анимации'
+  const { row } = await setup(page, 40, 0, [message(40, original, owner)])
+  await expect(row(original)).toBeVisible()
+  await messageActions(page, original).click()
+  await page.getByRole('button', { name: 'Удалить', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Удалить сообщение?' })
+    .getByRole('button', { name: 'Удалить', exact: true })
+    .click()
+  await expect(row(original)).toHaveCount(0)
+})
+
+test('отказ отправки на удалённый оригинал не блокирует правку и не стирает черновик', async ({
+  page,
+}) => {
+  const { row, remove } = await setup(page, 40, 0, [message(39, 'Моё сообщение', owner)])
+  const quoteLoaded = page.waitForResponse(
+    (response) => new URL(response.url()).searchParams.get('around') === message(40).id,
+  )
+  await messageActions(page, 'Сообщение 40').click()
+  await page.getByRole('button', { name: 'Ответить', exact: true }).click()
+  expect((await quoteLoaded).status()).toBe(200)
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true })
+  await input.fill('Не потерять этот текст')
+  remove(40)
+  await page.getByRole('button', { name: 'Отправить', exact: true }).click()
+  await expect(
+    page.locator('form.chat-composer').getByText('Сообщение удалено', { exact: true }),
+  ).toBeVisible()
+
+  await messageActions(page, 'Моё сообщение').click()
+  await page.getByRole('button', { name: 'Изменить', exact: true }).click()
+  await input.fill('Правка моего сообщения')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(row('Правка моего сообщения')).toBeVisible()
+  await expect(input).toHaveValue('Не потерять этот текст')
 })

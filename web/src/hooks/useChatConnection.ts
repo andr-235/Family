@@ -4,6 +4,7 @@ import { getChatState } from '../api/chat'
 
 export const chatStateKey = ['chat', 'state'] as const
 export const chatHistoryKey = ['chat', 'history'] as const
+export const chatQuoteKey = (id: string | null) => ['chat', 'quote', id] as const
 
 export function useChatConnection(token: string) {
   const client = useQueryClient()

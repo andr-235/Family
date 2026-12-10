@@ -1,7 +1,11 @@
 import { Fragment } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Button } from '../../components/Button'
+import { DeleteDialog } from '../../components/DeleteDialog'
+import { useChatDelete } from '../../hooks/useChatDelete'
+import type { ChatAction } from './ChatMessageActions'
 import type { ChatMessage as Message, ChatState } from '../../api/chat'
+import { HttpError } from '../../api/client'
 import type { useChatComposer } from '../../hooks/useChatComposer'
 import { useChatHistory } from '../../hooks/useChatHistory'
 import { useChatRead } from '../../hooks/useChatRead'
@@ -34,11 +38,13 @@ export function ChatScreen({
 }: Props) {
   const household = useHouseholdProfiles()
   const partner = household?.profiles.find(({ id }) => id !== accountId)
-  const { history, load, paging } = useChatHistory(token, Boolean(state))
+  const { history, load, jump, paging } = useChatHistory(token, Boolean(state))
+  const jumpId = paging.variables?.query.around
+  const jumpMissing = paging.error instanceof HttpError && paging.error.status === 404
   const messages = history.data?.items ?? empty
   const onVisible = useChatRead(token, accountId, state, stateUpdatedAt, messages)
   const firstUnread = state?.first_unread_id ?? null
-  const { ref, scroll } = useChatViewport({
+  const { ref, scroll, reveal, showMessage } = useChatViewport({
     messages,
     ready: Boolean(history.data),
     firstUnread,
@@ -50,6 +56,19 @@ export function ChatScreen({
     ({ author_id, position }) => author_id === accountId && position <= partnerFrontier,
   )?.id
   const error = stateError || history.isError
+  const deletion = useChatDelete(token)
+
+  function onAction(action: ChatAction, message: Message) {
+    if (action === 'reply') composer.startReply(message)
+    else if (message.author_id === accountId) {
+      if (action === 'edit') composer.startEdit(message)
+      else deletion.ask(message.id)
+    }
+  }
+
+  function onQuote(id: string) {
+    if (!reveal(id)) jump(id, showMessage)
+  }
 
   return (
     <section className="chat-screen" aria-label="Семейный чат">
@@ -64,6 +83,21 @@ export function ChatScreen({
         aria-label="История сообщений"
         className="chat-log"
       >
+        {jumpId && paging.isPending && (
+          <p className="chat-status" role="status">
+            Ищем сообщение…
+          </p>
+        )}
+        {jumpId && paging.isError && (
+          <div className="chat-status" role="status">
+            {jumpMissing ? 'Сообщение удалено или недоступно.' : 'Не удалось открыть сообщение.'}
+            {!jumpMissing && (
+              <Button variant="plain" onClick={() => onQuote(jumpId)}>
+                Повторить переход
+              </Button>
+            )}
+          </div>
+        )}
         {error && (
           <div className="chat-status" role="status">
             Не удалось обновить чат.
@@ -88,7 +122,7 @@ export function ChatScreen({
             disabled={paging.isPending}
             onClick={() => load('older')}
           >
-            {paging.isError && paging.variables?.before != null
+            {paging.isError && paging.variables?.query.before != null
               ? 'Повторить загрузку'
               : 'Ранние сообщения'}
           </Button>
@@ -100,6 +134,9 @@ export function ChatScreen({
               message={message}
               own={message.author_id === accountId}
               read={message.id === lastRead}
+              disabled={!composer.canChoose || deletion.busy}
+              onAction={onAction}
+              onQuote={onQuote}
             />
           </Fragment>
         ))}
@@ -110,13 +147,20 @@ export function ChatScreen({
             disabled={paging.isPending}
             onClick={() => load('newer')}
           >
-            {paging.isError && paging.variables?.after != null
+            {paging.isError && paging.variables?.query.after != null
               ? 'Повторить загрузку'
               : 'Поздние сообщения'}
           </Button>
         )}
       </div>
       <ChatComposer composer={composer} />
+      <DeleteDialog
+        dialog={deletion.dialog}
+        title="Удалить сообщение?"
+        description="Сообщение исчезнет из чата у обоих. В ответах останется отметка об удалении."
+        confirmLabel="Удалить"
+        onDelete={deletion.confirm}
+      />
     </section>
   )
 }
