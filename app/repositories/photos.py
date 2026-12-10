@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.account import Account
 from app.models.album import Album, AlbumMembership
+from app.models.chat import ChatAttachment, ChatMessage
 from app.models.photo_upload import PhotoUpload
 from app.models.post import Post
 from app.models.post_photo import PostPhoto
@@ -104,11 +105,22 @@ class PhotosRepository:
         )
         return [(post, saved) for post, saved in rows]
 
-    async def get_visible(self, photo_id: UUID) -> PostPhoto | None:
-        return await self.session.scalar(
+    async def get_visible(self, photo_id: UUID) -> PostPhoto | ChatAttachment | None:
+        photo = await self.session.scalar(
             select(PostPhoto)
             .join(Post, Post.id == PostPhoto.post_id)
             .where(PostPhoto.id == photo_id, Post.deleted_at.is_(None))
+        )
+        if photo is not None:
+            return photo
+        return await self.session.scalar(
+            select(ChatAttachment)
+            .join(ChatMessage, ChatMessage.id == ChatAttachment.message_id)
+            .where(
+                ChatAttachment.type == "photo",
+                ChatAttachment.id == photo_id,
+                ChatMessage.deleted_at.is_(None),
+            )
         )
 
     async def list_visible_for_post(self, post_id: UUID) -> list[PostPhoto]:

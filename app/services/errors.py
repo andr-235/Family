@@ -66,3 +66,19 @@ class ArchiveLimitError(Exception):
 
 class EmptyAlbumError(Exception):
     pass
+
+
+class InvalidChatMessageError(Exception):
+    pass
+
+
+class ChatMessageNotFoundError(Exception):
+    pass
+
+
+class ChatMessageForbiddenError(Exception):
+    pass
+
+
+class ChatMessageConflictError(Exception):
+    pass

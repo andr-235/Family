@@ -65,11 +65,38 @@ class BackupGuardsTest(TestCase):
 
     def test_visible_original_requires_exact_size(self) -> None:
         key = self.name.removeprefix("photos/")
-        with patch("scripts.family_backup.docker", return_value=f"{key}|3"):
-            require_originals("fixture-db", {self.name: 3})
-            for media in ({}, {self.name: 2}):
-                with self.subTest(media=media), self.assertRaises(BackupError):
+        for media in ({self.name: 3}, {}, {self.name: 2}):
+            with (
+                self.subTest(media=media),
+                patch(
+                    "scripts.family_backup.docker", side_effect=["f", f"{key}|3"]
+                ) as docker,
+            ):
+                if media == {self.name: 3}:
                     require_originals("fixture-db", media)
+                else:
+                    with self.assertRaises(BackupError):
+                        require_originals("fixture-db", media)
+                self.assertNotIn(
+                    "FROM chat_message_attachments", docker.call_args.args[-1]
+                )
+
+    def test_chat_original_requires_exact_size(self) -> None:
+        key = self.name.removeprefix("photos/")
+        with patch(
+            "scripts.family_backup.docker", side_effect=["t", f"{key}|3"]
+        ) as docker:
+            with self.assertRaisesRegex(BackupError, "неполный оригинал"):
+                require_originals("fixture-db", {})
+            self.assertIn("FROM chat_message_attachments", docker.call_args.args[-1])
+
+    def test_unknown_chat_schema_does_not_skip_the_check(self) -> None:
+        with (
+            patch("scripts.family_backup.docker", return_value="") as docker,
+            self.assertRaisesRegex(BackupError, "таблиц чата"),
+        ):
+            require_originals("fixture-db", {})
+        docker.assert_called_once()
 
     def test_never_touches_docker_for_invalid_or_missing_copy(self) -> None:
         self.write_tar()

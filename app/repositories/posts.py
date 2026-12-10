@@ -10,6 +10,7 @@ from app.models.media_cleanup import PendingMediaDeletion
 from app.models.post import Post
 from app.models.post_favorite import PostFavorite
 from app.repositories.comments import latest_unread_comment_id
+from app.repositories.media_cleanup import queue_media_cleanup
 from app.repositories.post_queries import effective_post_date
 
 _russian_upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
@@ -25,12 +26,7 @@ class PostsRepository:
     def queue_media_cleanup(
         self, files: dict[UUID, tuple[int, bool]], now: datetime
     ) -> None:
-        self.session.add_all(
-            PendingMediaDeletion(
-                storage_key=key, size_bytes=size, is_video=is_video, attempted_at=now
-            )
-            for key, (size, is_video) in files.items()
-        )
+        queue_media_cleanup(self.session, files, now)
 
     async def lock_media_cleanup(self, limit: int) -> list[PendingMediaDeletion]:
         rows = await self.session.scalars(

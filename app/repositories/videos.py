@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.chat import ChatAttachment, ChatMessage
 from app.models.post import Post
 from app.models.video_upload import VideoUpload
 
@@ -56,8 +57,19 @@ class VideosRepository:
         await self.session.delete(video)
 
     async def get_visible_type(self, video_id: UUID) -> str | None:
-        return await self.session.scalar(
+        post_type = await self.session.scalar(
             select(Post.video_content_type).where(
                 Post.video_key == video_id, Post.deleted_at.is_(None)
+            )
+        )
+        if post_type is not None:
+            return post_type
+        return await self.session.scalar(
+            select(ChatAttachment.content_type)
+            .join(ChatMessage, ChatMessage.id == ChatAttachment.message_id)
+            .where(
+                ChatAttachment.type == "video",
+                ChatAttachment.id == video_id,
+                ChatMessage.deleted_at.is_(None),
             )
         )

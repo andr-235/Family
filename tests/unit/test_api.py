@@ -52,15 +52,18 @@ class ApiTest(IsolatedAsyncioTestCase):
                 with self.subTest(path=path, method=method):
                     responses = operation["responses"]
                     success = {"200", "201", "204"} & responses.keys()
-                    self.assertEqual(len(success), 1)
-                    code = success.pop()
-                    self.assertNotEqual(
-                        responses[code]["description"], "Successful Response"
-                    )
-                    if code == "204":
-                        self.assertNotIn("content", responses[code])
+                    if (path, method) == ("/api/v1/chat/messages", "post"):
+                        self.assertEqual(success, {"200", "201"})
                     else:
-                        self.assertTrue(responses[code]["content"])
+                        self.assertEqual(len(success), 1)
+                    for code in success:
+                        self.assertNotEqual(
+                            responses[code]["description"], "Successful Response"
+                        )
+                        if code == "204":
+                            self.assertNotIn("content", responses[code])
+                        else:
+                            self.assertTrue(responses[code]["content"])
                     if operation.get("security"):
                         self.assertIn("401", responses)
 

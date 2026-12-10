@@ -1,6 +1,7 @@
 from app.models.account import Account
 from app.models.album import Album, AlbumMembership
 from app.models.base import Base
+from app.models.chat import ChatAttachment, ChatMessage, ChatRead
 from app.models.invitation import Invitation
 from app.models.media_cleanup import PendingMediaDeletion
 from app.models.photo_upload import PhotoUpload
@@ -18,6 +19,9 @@ __all__ = [
     "Album",
     "AlbumMembership",
     "Base",
+    "ChatAttachment",
+    "ChatMessage",
+    "ChatRead",
     "Invitation",
     "LoginSession",
     "PendingMediaDeletion",

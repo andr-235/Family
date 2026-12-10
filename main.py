@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.accounts import router as accounts_router
 from app.api.albums import router as albums_router
 from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
 from app.api.comments import router as comments_router
 from app.api.exports import router as exports_router
 from app.api.health import router as health_router
@@ -33,6 +34,7 @@ api_v1.include_router(photos_router)
 api_v1.include_router(likes_router)
 api_v1.include_router(videos_router)
 api_v1.include_router(comments_router)
+api_v1.include_router(chat_router)
 api_v1.include_router(albums_router)
 api_v1.include_router(exports_router)
 app.include_router(api_v1)
