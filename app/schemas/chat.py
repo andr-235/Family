@@ -76,11 +76,15 @@ class ChatHistoryQuery(BaseModel):
     limit: int = Field(default=30, ge=1, le=100)
     before: ChatPosition | None = None
     after: Annotated[int, Field(ge=0, le=2**63 - 1)] | None = None
+    around: UUID | None = None
 
     @model_validator(mode="after")
     def one_direction(self) -> Self:
-        if self.before is not None and self.after is not None:
-            raise ValueError("Укажи только один курсор.")
+        if (
+            sum(value is not None for value in (self.before, self.after, self.around))
+            > 1
+        ):
+            raise ValueError("Укажи только один параметр: before, after или around.")
         return self
 
 

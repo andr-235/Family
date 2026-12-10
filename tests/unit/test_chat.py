@@ -90,6 +90,42 @@ class ChatApiTest(IsolatedAsyncioTestCase):
             self.assertEqual([item["id"] for item in body["items"]], [str(first.id)])
         repo.list_visible.assert_awaited_once_with(1, before=None, after=0)
 
+    async def test_history_can_open_at_one_visible_message(self) -> None:
+        account = Account(id=uuid4(), role="member")
+        anchor = ChatMessage(
+            id=uuid4(),
+            author_id=account.id,
+            position=71,
+            text="Давнее сообщение",
+            created_at=datetime.now(UTC),
+            reply=None,
+            attachments=[],
+        )
+        auth = Mock(spec=AuthService)
+        auth.current_account.return_value = account
+        repo = Mock(spec=ChatRepository)
+        repo.get.return_value = anchor
+        repo.list_visible.side_effect = [[], [anchor]]
+        repo.has_relative.return_value = True
+        chat = ChatService(
+            repo, Mock(spec=PhotosService), Mock(spec=VideosService), transaction
+        )
+        path = f"/api/v1/chat/messages?around={anchor.id}&limit=1"
+        overrides = {get_auth_service: lambda: auth, get_chat_service: lambda: chat}
+        with patch.dict(app.dependency_overrides, overrides):
+            status, _, body = await request(app, "GET", path, bearer="session")
+            self.assertEqual(status, 200, body)
+            self.assertEqual([item["id"] for item in body["items"]], [str(anchor.id)])
+            self.assertEqual((body["older_cursor"], body["newer_cursor"]), (71, 71))
+            status, _, _ = await request(
+                app, "GET", path + "&after=0", bearer="session"
+            )
+            self.assertEqual(status, 422)
+            anchor.deleted_at = datetime.now(UTC)
+            status, _, _ = await request(app, "GET", path, bearer="session")
+            self.assertEqual(status, 404)
+        repo.state.assert_not_awaited()
+
     async def test_private_post_uses_account_and_reports_idempotent_response(
         self,
     ) -> None:

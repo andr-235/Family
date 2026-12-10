@@ -45,10 +45,23 @@ class ChatService:
             return await self.repo.state(reader_id)
 
     async def page(
-        self, reader_id: UUID, limit: int, *, before: int | None, after: int | None
+        self,
+        reader_id: UUID,
+        limit: int,
+        *,
+        before: int | None,
+        after: int | None,
+        around: UUID | None = None,
     ) -> ChatPage:
         async with self.begin():
-            if before is None and after is None:
+            if around is not None:
+                anchor = await self.repo.get(around)
+                if anchor is None or anchor.deleted:
+                    raise ChatMessageNotFoundError
+                rows = await self._page_at(anchor.position, limit)
+                if not any(row.id == around for row in rows):
+                    raise ChatMessageNotFoundError
+            elif before is None and after is None:
                 rows = await self._opening_page(reader_id, limit)
             else:
                 rows = await self.repo.list_visible(limit, before=before, after=after)
@@ -68,13 +81,14 @@ class ChatService:
         if state.first_unread_id is not None:
             anchor = await self.repo.get(state.first_unread_id)
             if anchor is not None and not anchor.deleted:
-                older = await self.repo.list_visible(limit // 2, before=anchor.position)
-                # Positions are integers; subtracting one makes the anchor inclusive.
-                newer = await self.repo.list_visible(
-                    limit - len(older), after=anchor.position - 1
-                )
-                return list(reversed(older)) + newer
+                return await self._page_at(anchor.position, limit)
         return list(reversed(await self.repo.list_visible(limit)))
+
+    async def _page_at(self, position: int, limit: int) -> list[ChatMessage]:
+        older = await self.repo.list_visible(limit // 2, before=position)
+        # Positions are integers; subtracting one makes the anchor inclusive.
+        newer = await self.repo.list_visible(limit - len(older), after=position - 1)
+        return list(reversed(older)) + newer
 
     async def send(
         self,

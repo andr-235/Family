@@ -39,7 +39,11 @@ async def get_chat(
 
 @router.get(
     "/messages",
-    responses={200: {"description": "Страница сообщений"}, 401: SESSION_REQUIRED},
+    responses={
+        200: {"description": "Страница сообщений"},
+        401: SESSION_REQUIRED,
+        404: NOT_FOUND,
+    },
 )
 async def list_chat_messages(
     account: CurrentAccountDep,
@@ -47,7 +51,11 @@ async def list_chat_messages(
     query: Annotated[ChatHistoryQuery, Query()],
 ) -> ChatPageResponse:
     page = await service.page(
-        account.id, query.limit, before=query.before, after=query.after
+        account.id,
+        query.limit,
+        before=query.before,
+        after=query.after,
+        around=query.around,
     )
     return ChatPageResponse.model_validate(page)
 
