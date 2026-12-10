@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import type { Account } from '../../api/auth'
+import type { useChatPush } from '../../hooks/useChatPush'
 import { Avatar } from '../../components/Avatar'
 import { Button } from '../../components/Button'
 import { PageHeader } from '../../components/PageHeader'
@@ -18,6 +19,7 @@ import { useHouseholdProfiles } from '../../hooks/useHouseholdProfiles'
 import { useZipDownload } from '../../hooks/useZipDownload'
 import { useStorageUsage } from '../../hooks/useStorageUsage'
 import { formatBytes } from '../../storage/formatBytes'
+import { ChatPushSetting } from './ChatPushSetting'
 import { EditProfileDialog } from './EditProfileDialog'
 import { ProfileFamily } from './ProfileFamily'
 import { ProfileRow } from './ProfileRow'
@@ -27,6 +29,7 @@ type Props = {
   account: Account
   token: string
   busy: boolean
+  push: ReturnType<typeof useChatPush>
   onLogout: () => void
   onSecurity: () => void
   onStorage: () => void
@@ -40,6 +43,7 @@ export function Profile({
   account,
   token,
   busy,
+  push,
   onLogout,
   onSecurity,
   onStorage,
@@ -118,6 +122,7 @@ export function Profile({
           {accountRows.map((row) => (
             <ProfileRow key={row.label} {...row} busy={busy} />
           ))}
+          <ChatPushSetting push={push} />
           {account.role === 'owner' && (
             <Button
               variant="plain"

@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { getMe, signIn, signOut } from '../api/auth'
 import type { Account, Session } from '../api/auth'
 import { HttpError } from '../api/client'
+import { forgetPushDevice } from '../storage/chatPushPreference'
 
 type SignedIn = {
   session: Session
@@ -75,6 +76,7 @@ export const useAuthStore = create<AuthState>()((set, get) => {
       set({ busy: true })
       try {
         await signOut(signedIn.session.access_token)
+        void forgetPushDevice().catch(() => undefined)
         toast.dismiss('auth-logout-error')
         setSignedIn(null)
       } catch {
