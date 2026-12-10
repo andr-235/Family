@@ -25,6 +25,20 @@ export function useChatViewport({ messages, ready, firstUnread, onVisible, onPag
   const started = useRef(false)
   const anchor = useRef<Anchor[]>([])
   const atEnd = useRef(false)
+  const jump = useRef<string | null>(null)
+
+  function reveal(id: string) {
+    const box = ref.current
+    const row = box && rows(box).find((element) => element.dataset.chatMessage === id)
+    if (!box || !row) return false
+    restore(box, { id, top: Math.max(0, (box.clientHeight - row.offsetHeight) / 2) })
+    row.focus({ preventScroll: true })
+    return true
+  }
+
+  function showMessage(id: string) {
+    if (!reveal(id)) jump.current = id
+  }
 
   function measure() {
     const box = ref.current
@@ -57,6 +71,8 @@ export function useChatViewport({ messages, ready, firstUnread, onVisible, onPag
         box.scrollTop = box.scrollHeight
       }
       started.current = true
+    } else if (jump.current && reveal(jump.current)) {
+      jump.current = null
     } else if (atEnd.current) {
       box.scrollTop = box.scrollHeight
     } else {
@@ -86,5 +102,5 @@ export function useChatViewport({ messages, ready, firstUnread, onVisible, onPag
     else if (atEnd.current) onPage('newer')
   }
 
-  return { ref, scroll }
+  return { ref, scroll, reveal, showMessage }
 }

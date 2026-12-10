@@ -37,8 +37,7 @@
     0 8px 26px #100d18a0;
   transform-origin: top right;
 }
-.post-actions-menu button,
-.post-delete-dialog button {
+.post-actions-menu button {
   appearance: none;
   border: 0;
   color: var(--ink);
@@ -59,8 +58,7 @@
 .post-actions-menu button + button {
   box-shadow: 0 -1px 0 #e6d9fc13;
 }
-.post-actions-menu .post-action-delete,
-.post-delete-dialog .post-delete-confirm {
+.post-actions-menu .post-action-delete {
   color: #ffb6c1;
 }
 .post-actions-menu button:hover:not(:disabled) {
@@ -70,84 +68,14 @@
   opacity: 0.5;
 }
 
-.post-delete-dialog {
-  box-sizing: border-box;
-  width: min(390px, calc(100% - 32px));
-  padding: 22px;
-  border: 1px solid #e6d9fc48;
-  border-radius: 26px;
-  background: linear-gradient(135deg, #38242ff7, #181923fa 60%, #19243bf7);
-  box-shadow:
-    inset 0 1px 0 #f1e7ff30,
-    0 16px 55px #100d18a0;
-  color: var(--ink);
-}
-.post-delete-dialog::backdrop {
-  background: #100e19a8;
-}
-.post-delete-icon {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 14px;
-  border: 1px solid #ffb6c148;
-  border-radius: 50%;
-  background: #ff9aaf15;
-  color: #ffb6c1;
-}
-.post-delete-dialog h2 {
-  margin: 0;
-  font-size: 1.28rem;
-  line-height: 1.2;
-}
-.post-delete-dialog p {
-  margin: 8px 0 20px;
-  color: #d3c8dc;
-  line-height: 1.45;
-}
-.post-delete-dialog form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.post-delete-dialog button {
-  min-height: 46px;
-  padding: 8px 10px;
-  border: 1px solid #e6d9fc35;
-  border-radius: 999px;
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-.post-delete-dialog .post-delete-cancel {
-  background: #e6d9fc0d;
-}
-.post-delete-dialog .post-delete-cancel:hover {
-  background: #e6d9fc1e;
-}
-.post-delete-dialog .post-delete-confirm {
-  border-color: #ffb6c154;
-  background: #ff9aaf15;
-}
-.post-delete-dialog .post-delete-confirm:hover {
-  background: #ff9aaf29;
-}
 .post-actions :is(summary, button):focus-visible {
   outline: 2px solid #d5b8ef;
   outline-offset: -2px;
 }
 
-@media (max-width: 540px) {
-  .post-delete-dialog {
-    margin: auto auto calc(12px + env(safe-area-inset-bottom));
-  }
-}
 @media (prefers-reduced-transparency: reduce) {
   .post-actions-menu {
     background: #232032;
-  }
-  .post-delete-dialog {
-    background: linear-gradient(135deg, #38242f, #181923 60%, #19243b);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -172,43 +100,6 @@
       transform: none;
       pointer-events: auto;
       transition-duration: 270ms;
-    }
-  }
-
-  .post-delete-dialog {
-    opacity: 0;
-    transform: translateY(18px);
-    transition:
-      opacity 270ms ease,
-      transform 300ms cubic-bezier(0.35, 0, 0.3, 1),
-      display 300ms allow-discrete,
-      overlay 300ms allow-discrete;
-  }
-  .post-delete-dialog[open] {
-    opacity: 1;
-    transform: none;
-    transition-duration: 320ms, 360ms, 360ms, 360ms;
-    transition-timing-function: ease, cubic-bezier(0.25, 0.65, 0.3, 1), ease, ease;
-  }
-  .post-delete-dialog::backdrop {
-    opacity: 0;
-    transition:
-      opacity 280ms ease,
-      display 300ms allow-discrete,
-      overlay 300ms allow-discrete;
-  }
-  .post-delete-dialog[open]::backdrop {
-    opacity: 1;
-    transition-duration: 320ms;
-  }
-
-  @starting-style {
-    .post-delete-dialog[open] {
-      opacity: 0;
-      transform: translateY(18px);
-    }
-    .post-delete-dialog[open]::backdrop {
-      opacity: 0;
     }
   }
 }

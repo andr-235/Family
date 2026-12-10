@@ -7,6 +7,7 @@ export type ChatMessage = {
   text: string | null
   created_at: string
   edited_at: string | null
+  reply: { id: string; author_id: string; text: string | null; deleted: boolean } | null
 }
 
 export type ChatState = {
@@ -22,8 +23,8 @@ export type ChatPage = {
   newer_cursor: number | null
 }
 
-export type ChatDraft = { id: string; text: string }
-export type ChatCursor = { before?: number; after?: number }
+export type ChatDraft = { id: string; text: string; reply_to_id: string | null }
+export type ChatCursor = { before?: number; after?: number; around?: string; limit?: number }
 
 export async function getChatState(token: string, signal?: AbortSignal) {
   return (await api.get<ChatState>('/chat', authenticated(token, signal))).data
@@ -41,4 +42,12 @@ export async function sendChatMessage(token: string, draft: ChatDraft) {
 export async function markChatRead(token: string, id: string) {
   return (await api.put<ChatState>('/chat/read', { through_message_id: id }, authenticated(token)))
     .data
+}
+
+export async function updateChatMessage(token: string, id: string, text: string) {
+  return (await api.patch<ChatMessage>('/chat/messages/' + id, { text }, authenticated(token))).data
+}
+
+export async function deleteChatMessage(token: string, id: string) {
+  await api.delete('/chat/messages/' + id, authenticated(token))
 }

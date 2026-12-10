@@ -1,11 +1,39 @@
-import { Send } from 'lucide-react'
+import { Check, Send, X } from 'lucide-react'
 import { Button } from '../../components/Button'
 import type { useChatComposer } from '../../hooks/useChatComposer'
 
 export function ChatComposer({ composer }: { composer: ReturnType<typeof useChatComposer> }) {
-  const { text, setText, submit, pending, failed, retry, cancelRetry } = composer
+  const { text, setText, submit, pending, failed, retry, cancelRetry, editing, reply } = composer
+  const SubmitIcon = editing ? Check : Send
+
   return (
     <form className="chat-composer" onSubmit={submit}>
+      {reply && (
+        <div className="chat-composer-context">
+          <span>{composer.replyMissing ? 'Сообщение удалено' : (reply.text ?? 'Вложение')}</span>
+          <Button
+            variant="plain"
+            aria-label="Отменить ответ"
+            disabled={pending || failed}
+            onClick={composer.cancelReply}
+          >
+            <X size={18} aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+      {editing && (
+        <div className="chat-composer-context">
+          <span>Редактирование сообщения</span>
+          <Button variant="plain" disabled={pending} onClick={composer.cancelEdit}>
+            Отмена
+          </Button>
+        </div>
+      )}
+      {composer.editFailed && (
+        <span className="chat-send-error" role="alert">
+          Не удалось сохранить правку. Попробуй ещё раз.
+        </span>
+      )}
       {failed && (
         <div className="chat-send-error">
           <span role="alert">Не удалось подтвердить отправку. Сообщение могло дойти.</span>
@@ -29,10 +57,10 @@ export function ChatComposer({ composer }: { composer: ReturnType<typeof useChat
       <Button
         type="submit"
         className="chat-send"
-        aria-label="Отправить"
-        disabled={pending || failed || !text.trim()}
+        aria-label={editing ? 'Сохранить' : 'Отправить'}
+        disabled={pending || failed || (!editing && composer.replyMissing) || !text.trim()}
       >
-        <Send size={20} aria-hidden="true" />
+        <SubmitIcon size={20} aria-hidden="true" />
       </Button>
     </form>
   )

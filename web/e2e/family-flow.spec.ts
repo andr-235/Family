@@ -186,6 +186,48 @@ test('two family accounts invite, publish a photo, and permanently delete the po
       expect(response.status()).toBe(200)
       const { items }: { items: { text: string }[] } = await response.json()
       expect(items.map(({ text }) => text)).toEqual([firstText, secondText])
+
+      const message = (page: Page, text: string) =>
+        page
+          .getByRole('log')
+          .getByRole('article')
+          .filter({
+            has: page.getByText(text, { exact: true }),
+          })
+      const replyText = 'Ответ с цитатой'
+      const actions = (page: Page, text: string) =>
+        message(page, text)
+          .filter({ hasNotText: replyText })
+          .getByRole('button', { name: 'Действия с сообщением', exact: true })
+
+      await actions(member, firstText).click()
+      await member.getByRole('button', { name: 'Ответить', exact: true }).click()
+      await member.getByRole('textbox', { name: 'Сообщение', exact: true }).fill(replyText)
+      await member.getByRole('button', { name: 'Отправить', exact: true }).click()
+      const memberReply = message(member, replyText)
+      const ownerReply = message(owner, replyText)
+      await expect(ownerReply.getByRole('button', { name: firstText, exact: true })).toBeVisible()
+
+      const editedText = 'Первое сообщение после правки'
+      await actions(owner, firstText).click()
+      await owner.getByRole('button', { name: 'Изменить', exact: true }).click()
+      await owner.getByRole('textbox', { name: 'Сообщение', exact: true }).fill(editedText)
+      await owner.getByRole('button', { name: 'Сохранить', exact: true }).click()
+      await expect(memberReply.getByRole('button', { name: editedText, exact: true })).toBeVisible()
+
+      await actions(owner, editedText).click()
+      await owner.getByRole('button', { name: 'Удалить', exact: true }).click()
+      await owner
+        .getByRole('dialog', { name: 'Удалить сообщение?' })
+        .getByRole('button', { name: 'Удалить', exact: true })
+        .click()
+      for (const [page, reply] of [
+        [owner, ownerReply],
+        [member, memberReply],
+      ] as const) {
+        await expect(message(page, editedText)).toHaveCount(0)
+        await expect(reply.getByText('Сообщение удалено', { exact: true })).toBeVisible()
+      }
     })
 
     await owner.getByRole('button', { name: 'Профиль', exact: true }).click()

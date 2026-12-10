@@ -1,3 +1,4 @@
+import '../../components/DeleteDialog.css'
 import { useEffect, useRef } from 'react'
 import type { Album } from '../../api/albums'
 import { Button } from '../../components/Button'
@@ -28,7 +29,7 @@ export function PostAlbumDialog({ token, postId, onClose, onSaved }: Props) {
   return (
     <dialog
       ref={dialog}
-      className="post-delete-dialog album-dialog"
+      className="delete-dialog album-dialog"
       aria-label="Альбом записи"
       onClose={onClose}
       onCancel={(event) => {
@@ -40,7 +41,7 @@ export function PostAlbumDialog({ token, postId, onClose, onSaved }: Props) {
       {data === 'error' && (
         <>
           <p role="alert">Не удалось загрузить альбомы.</p>
-          <Button variant="plain" className="post-delete-cancel" onClick={retry}>
+          <Button variant="plain" className="delete-cancel" onClick={retry}>
             Повторить
           </Button>
         </>
@@ -69,7 +70,7 @@ export function PostAlbumDialog({ token, postId, onClose, onSaved }: Props) {
       )}
       {failedSave && <p role="alert">Не удалось сохранить альбом записи.</p>}
       <form method="dialog">
-        <Button variant="plain" type="submit" className="post-delete-cancel" disabled={saving}>
+        <Button variant="plain" type="submit" className="delete-cancel" disabled={saving}>
           Отмена
         </Button>
         {data && data !== 'error' && data.albums.length > 0 && (

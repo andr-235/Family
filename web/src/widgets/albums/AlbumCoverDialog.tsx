@@ -1,3 +1,4 @@
+import '../../components/DeleteDialog.css'
 import { useEffect, useRef } from 'react'
 import { Button } from '../../components/Button'
 import { useAlbumCover } from '../../hooks/useAlbumCover'
@@ -29,7 +30,7 @@ export function AlbumCoverDialog({ albumId, token, onClose, onSaved }: Props) {
   return (
     <dialog
       ref={dialog}
-      className="post-delete-dialog album-dialog album-contents"
+      className="delete-dialog album-dialog album-contents"
       aria-label={title}
       onClose={onClose}
       onCancel={(event) => {
@@ -81,7 +82,7 @@ export function AlbumCoverDialog({ albumId, token, onClose, onSaved }: Props) {
         )}
       </fieldset>
       <form method="dialog">
-        <Button type="submit" variant="plain" className="post-delete-cancel" disabled={saving}>
+        <Button type="submit" variant="plain" className="delete-cancel" disabled={saving}>
           Отмена
         </Button>
         <Button

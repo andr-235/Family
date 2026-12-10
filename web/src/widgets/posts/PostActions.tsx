@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useZipDownload } from '../../hooks/useZipDownload'
 import { Button } from '../../components/Button'
-import { PostDeleteDialog } from './PostDeleteDialog'
+import { DeleteDialog } from '../../components/DeleteDialog'
 import './PostActions.css'
 
 type Props = {
@@ -140,7 +140,10 @@ export function PostActions({
         </div>
       </details>
       {onDelete && (
-        <PostDeleteDialog
+        <DeleteDialog
+          title="Удалить запись?"
+          description="Запись исчезнет из ленты у обоих. Восстановить её не получится."
+          confirmLabel="Удалить запись"
           dialog={dialog}
           onClose={() => trigger.current?.focus()}
           onDelete={onDelete}
