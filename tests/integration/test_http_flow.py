@@ -1,13 +1,14 @@
 import asyncio
 import json
 import os
+from base64 import urlsafe_b64encode
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from io import BytesIO, StringIO
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 from zipfile import ZipFile
@@ -24,10 +25,12 @@ from app.cli import create_owner
 from app.console.accounts import run_accounts_cli
 from app.core.db import open_db_engine
 from app.core.utils.tokens import hash_token
+from app.infrastructure.web_push import WebPushSender
 from app.models.post import Post
 from app.models.post_comment import PostComment
 from app.models.post_photo import PostPhoto
 from app.models.session import LoginSession
+from app.services.chat_push import ChatPushService
 from main import app
 from tests.http_helpers import (
     photo_refs,
@@ -69,6 +72,84 @@ class FamilyHttpIntegrationTest(DatabaseTestCase):
         await self._check_chat(owner, member, video)
         await self._check_chat_downgrade_guard()
         await self._check_live_chat(owner, member)
+        await self._check_chat_push(owner, await self._login("member"))
+
+    async def _check_chat_push(self, owner: str, member: str) -> None:
+        path = f"{PREFIX}/chat/push"
+        messages = f"{PREFIX}/chat/messages"
+        provider = "https://fcm.googleapis.com/fcm/send/fixture-only"
+        public_key = urlsafe_b64encode(b"\x04" + bytes(64)).decode().rstrip("=")
+        auth_key = urlsafe_b64encode(bytes(16)).decode().rstrip("=")
+        subscription = {
+            "endpoint": provider,
+            "keys": {"auth": auth_key, "p256dh": public_key},
+        }
+        sender = create_autospec(WebPushSender, instance=True)
+        sender.send.return_value = True
+        push = ChatPushService(app.state.session_factory, sender, public_key)
+
+        async def send(
+            author: str, payload: dict | None = None, status: int = 201
+        ) -> None:
+            await self._status(
+                status,
+                "POST",
+                messages,
+                bearer=author,
+                payload=payload
+                or {
+                    "id": str(uuid4()),
+                    "text": "В сообщение для push не передавать",
+                },
+            )
+
+        with patch.dict(app.state._state, {"chat_push": push}):
+            await self._status(401, "GET", path)
+            pre = await request(app, "GET", path, bearer=member)
+            self.assertEqual(pre[2], {"public_key": public_key, "subscribed": False})
+            await self._status(
+                422,
+                "PUT",
+                path,
+                bearer=member,
+                payload={
+                    **subscription,
+                    "endpoint": "https://family.example/not-a-push-provider",
+                },
+            )
+            await self._status(204, "PUT", path, bearer=member, payload=subscription)
+            own = await request(app, "GET", path, bearer=owner)
+            self.assertEqual(own[2], {"public_key": public_key, "subscribed": False})
+
+            await self._status(
+                204, "PUT", path + "/presence", bearer=member, payload={"visible": True}
+            )
+            await send(owner)
+            sender.send.assert_not_called()
+
+            await self._status(
+                204,
+                "PUT",
+                path + "/presence",
+                bearer=member,
+                payload={"visible": False},
+            )
+            await send(member)
+            sender.send.assert_not_called()
+            payload = {"id": str(uuid4()), "text": "Не передавать провайдеру"}
+            await send(owner, payload)
+            await send(owner, payload, status=200)
+            sender.send.assert_called_once_with(provider, public_key, auth_key)
+
+            sender.reset_mock()
+            await self._status(204, "DELETE", path, bearer=owner)
+            await send(owner)
+            sender.send.assert_called_once_with(provider, public_key, auth_key)
+
+            sender.reset_mock()
+            await self._status(204, "DELETE", path, bearer=member)
+            await send(owner)
+            sender.send.assert_not_called()
 
     async def _check_chat(self, owner: str, member: str, video: bytes) -> None:
         chat = f"{PREFIX}/chat"

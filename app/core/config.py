@@ -96,6 +96,14 @@ class InvitationSettings(_DotEnvOnlySettings):
         super().__init__()
 
 
+class PushSettings(_EnvAndDotEnvSettings):
+    model_config = SettingsConfigDict(env_prefix="PUSH_")
+
+    public_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{87}$")] | None = None
+    private_key: SecretStr | None = None
+    subject: Annotated[str, Field(pattern=r"^mailto:[^\s@]+@[^\s@]+$")] | None = None
+
+
 class MaintenanceSettings(_EnvAndDotEnvSettings):
     model_config = SettingsConfigDict(env_prefix="MAINTENANCE_")
 

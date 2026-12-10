@@ -6,6 +6,7 @@ from app.api.accounts import router as accounts_router
 from app.api.albums import router as albums_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
+from app.api.chat_push import router as chat_push_router
 from app.api.comments import router as comments_router
 from app.api.exports import router as exports_router
 from app.api.health import router as health_router
@@ -26,6 +27,7 @@ from app.infrastructure.http.errors import (
 
 app = FastAPI(lifespan=lifespan)
 app.state.chat_events = ChatEvents()
+app.state.chat_push = None
 app.state.allowed_origins = CorsSettings().allowed_origins
 app.include_router(health_router)
 api_v1 = APIRouter(prefix=API_V1_PREFIX)
@@ -38,6 +40,7 @@ api_v1.include_router(likes_router)
 api_v1.include_router(videos_router)
 api_v1.include_router(comments_router)
 api_v1.include_router(chat_router)
+api_v1.include_router(chat_push_router)
 api_v1.include_router(albums_router)
 api_v1.include_router(exports_router)
 app.include_router(api_v1)

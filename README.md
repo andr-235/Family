@@ -82,6 +82,18 @@ uv run --locked python -m app.cli create-owner
 задаётся через `INVITATION_PUBLIC_ORIGIN` в `.env`: схема, домен и порт, без
 пути (например, `http://localhost:5173` для разработки). В веб-интерфейсе владелец создаёт ссылку в профиле. Участник открывает её, создаёт аккаунт и входит отдельно.
 
+## Пуши чата
+
+По умолчанию выключены. Для отдельного тестового экземпляра Family нужен HTTPS, которому доверяет телефон, и исходящий HTTPS к push-провайдеру браузера. Рабочий сервер для проверки не нужен.
+
+В приватном `.env` тестового экземпляра задай `PUSH_PUBLIC_KEY`, `PUSH_PRIVATE_KEY` и `PUSH_SUBJECT=mailto:адрес-администратора`. Ключи VAPID должны быть одной парой. Пример генерации в доверенном терминале (значение приватного ключа не копировать в чат, логи или репозиторий):
+
+```bash
+uv run --locked python -c "from base64 import urlsafe_b64encode as b; from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat; from py_vapid import Vapid; k=Vapid(); k.generate_keys(); print('PUSH_PUBLIC_KEY='+b(k.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)).decode().rstrip('=')); print('PUSH_PRIVATE_KEY='+b(k.private_key.private_numbers().private_value.to_bytes(32,'big')).decode().rstrip('='))"
+```
+
+Перезапусти только тестовый экземпляр, войди на телефоне и включи пуши в профиле. Двумя тестовыми аккаунтами проверь отправку при видимом чате и при свёрнутом приложении, замену уведомления и открытие чата по нажатию. Без этих ключей чат работает как раньше.
+
 ## CORS
 
 Если браузерный интерфейс запущен на другом адресе, добавь его origin в `.env`:
