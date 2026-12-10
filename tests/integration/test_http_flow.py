@@ -7,7 +7,6 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
-from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -24,6 +23,7 @@ from app.models.post_photo import PostPhoto
 from app.models.session import LoginSession
 from main import app
 from tests.http_helpers import photo_refs, png, post_photos, post_video, request
+from tests.integration import DatabaseTestCase, requires_http_integration_database
 
 PREFIX = "/api/v1"
 INVITES = f"{PREFIX}/invitations"
@@ -33,12 +33,8 @@ ORIGIN = "https://family.example"
 PASSWORD = "disposable-family-ci-password"
 
 
-@skipUnless(
-    os.environ.get("GITHUB_ACTIONS") == "true"
-    and os.environ.get("POSTGRES_DB") == "family_http_ci",
-    "Requires the isolated API database in GitHub Actions",
-)
-class FamilyHttpIntegrationTest(IsolatedAsyncioTestCase):
+@requires_http_integration_database
+class FamilyHttpIntegrationTest(DatabaseTestCase):
     async def asyncSetUp(self) -> None:
         photos = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, {"MEDIA_ROOT": photos}))

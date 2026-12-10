@@ -1,10 +1,8 @@
 import asyncio
-import os
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import IsolatedAsyncioTestCase, skipUnless
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, text, update
@@ -35,14 +33,11 @@ from app.services.photos import PhotosService, PhotoUploadNotFoundError
 from app.services.posts import PostsService
 from app.services.videos import VideosService
 from tests.http_helpers import png
+from tests.integration import DatabaseTestCase, requires_integration_database
 
 
-@skipUnless(
-    os.environ.get("GITHUB_ACTIONS") == "true"
-    and os.environ.get("POSTGRES_DB") == "family_ci",
-    "Requires the disposable PostgreSQL service in GitHub Actions",
-)
-class PostsIntegrationTest(IsolatedAsyncioTestCase):
+@requires_integration_database
+class PostsIntegrationTest(DatabaseTestCase):
     async def test_comments_read_does_not_wait_for_post_deletion(self) -> None:
         post_id = uuid4()
         comment_id = uuid4()

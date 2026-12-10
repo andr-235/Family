@@ -1,6 +1,4 @@
-import os
 from datetime import UTC, datetime, timedelta
-from unittest import IsolatedAsyncioTestCase, skipUnless
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -14,14 +12,11 @@ from app.models.post import Post
 from app.models.post_photo import PostPhoto
 from app.repositories.accounts import AccountsRepository
 from app.services.accounts import AccountsService
+from tests.integration import DatabaseTestCase, requires_integration_database
 
 
-@skipUnless(
-    os.environ.get("GITHUB_ACTIONS") == "true"
-    and os.environ.get("POSTGRES_DB") == "family_ci",
-    "Requires the disposable PostgreSQL service in GitHub Actions",
-)
-class StorageIntegrationTest(IsolatedAsyncioTestCase):
+@requires_integration_database
+class StorageIntegrationTest(DatabaseTestCase):
     async def test_usage_counts_each_original_once_and_tracks_deleted_posts(
         self,
     ) -> None:
